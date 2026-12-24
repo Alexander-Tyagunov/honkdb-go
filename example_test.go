@@ -1,0 +1,104 @@
+package lobsterdb_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+
+	lobsterdb "github.com/Alexander-Tyagunov/lobsterdb-go"
+)
+
+// TestExamples and TestServer_Examples run each example. TestGuideQuotesTheExamples compares the guide with their text.
+
+func Example() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	least, err := lobsterdb.ParseDecimal("5.00")
+	if err != nil {
+		log.Fatal(err)
+	}
+	result, err := db.Query(context.Background(), lobsterdb.Query{
+		Text:   "products | where price > $least | sort -price | select name, price",
+		Params: map[string]any{"least": least},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, row := range result.Rows {
+		fmt.Println(row[0], row[1])
+	}
+}
+
+func Example_write() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	// Warning: this changes product 1 and deletes item 1. Try it with the demo shop.
+	price, err := lobsterdb.ParseDecimal("24.50")
+	if err != nil {
+		log.Fatal(err)
+	}
+	changes := []lobsterdb.Change{
+		lobsterdb.Insert("products", lobsterdb.Record{"name": "Lamp", "price": price}),
+		lobsterdb.Update("products", 1, lobsterdb.Record{"price": price}),
+		lobsterdb.Delete("items", 1),
+	}
+	preview, err := db.DryRun(context.Background(), changes, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(preview.Records))
+	saved, err := db.Write(context.Background(), changes, &lobsterdb.WriteOptions{Reason: "new prices"})
+	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+		log.Fatal("The changes can be saved or not. Look before you send them again.")
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(saved.InsertedIDs))
+}
+
+func Example_files() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	// This makes the collection documents, so it works one time with a database.
+	documents := lobsterdb.Operation("create_collection", map[string]any{
+		"collection": "documents",
+		"fields": []any{
+			map[string]any{"name": "title", "type": "string"},
+			map[string]any{"name": "scan", "type": "file"},
+		},
+	})
+	scan := lobsterdb.NewFile{Name: "march.txt", Content: []byte("24.50 EUR\n")}
+	bill := lobsterdb.Insert("documents", lobsterdb.Record{"title": "Bill of March", "scan": scan})
+	saved, err := db.Write(context.Background(), []lobsterdb.Change{documents, bill}, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	file, err := db.DownloadFile(context.Background(),
+		lobsterdb.FilePlace{Collection: "documents", ID: saved.InsertedIDs[0], Field: "scan"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	// O_EXCL does not replace a file that exists.
+	out, err := os.OpenFile("bill.txt", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err = out.Write(file.Content); err != nil {
+		log.Fatal(err)
+	}
+	if err = out.Close(); err != nil {
+		log.Fatal(err)
+	}
+}
