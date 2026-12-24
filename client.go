@@ -426,12 +426,12 @@ func (c *Client) Health(ctx context.Context) error {
 	return err
 }
 
-// Ready returns true when the server can answer queries. It does not send the token, and it does not
-// repeat the call: "not ready" is an answer.
+// Ready returns true when the server can answer queries. It does not send the token. "Not ready" is an answer, so the
+// client does not wait and ask again.
 func (c *Client) Ready(ctx context.Context) (bool, error) {
 	_, err := c.calls.do(ctx, call{
-		op: "ready", method: http.MethodGet, path: "/readyz", want: typeText, max: 1 << 10,
-		isRead: true, isPublic: true,
+		op: "ready", method: http.MethodGet, path: pathReady, want: typeText, max: 1 << 10,
+		isRead: true, canRepeat: true, isPublic: true,
 	})
 	if errors.Is(err, ErrBusy) {
 		return false, nil

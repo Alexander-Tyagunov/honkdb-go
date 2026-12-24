@@ -212,7 +212,7 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		use.close()
 		t.http.CloseIdleConnections()
 		failed := protocolError(call.op, "the answer has no proof that it is for this request. "+
-			"This needs a server of version "+minServer+" or later")
+			"This needs a server that sends the header "+checkHeader+" back")
 		failed.Code = codeWrongCheck
 		return fail(onNewConnection, failed)
 	}
@@ -262,6 +262,9 @@ func readAll(response *http.Response, max int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(response.Body, max+1))
 }
 
+// pathReady is the question if the server is busy, so this answer is not a reason for another try.
+const pathReady = "/readyz"
+
 const notFromAPI = "the answer does not come from the API of LobsterDB"
 
 // isFromAPI is false for an answer of a proxy, and of the HTTP library of the server.
@@ -301,7 +304,8 @@ func refused(call call, response *http.Response, use *connUse) (answer, time.Dur
 	if !savedNothing && !call.isRead {
 		return answer{}, -1, unknown(failed)
 	}
-	if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
+	isBusy := status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+	if isBusy && call.path != pathReady {
 		return answer{}, retryAfter(response.Header), failed
 	}
 	return answer{}, -1, failed

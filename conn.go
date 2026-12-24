@@ -221,9 +221,6 @@ const (
 	// from a server or a proxy with a defect, is found. It does not show who the server is: TLS does that.
 	checkHeader    = "Lobster-Request-Check"
 	codeWrongCheck = "request_check_failed"
-	// minServer is the first version of the server that sends the value back.
-	// BEFORE THE FIRST PUSH: put the version here.
-	minServer = "VERSION"
 )
 
 func newCheck() (string, error) {

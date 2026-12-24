@@ -127,8 +127,8 @@ func checkWrongCheck(t *testing.T, name string, err error, want Kind) {
 	if failed.Code != codeWrongCheck || failed.Status != 0 || failed.RequestID != "" || failed.ServerMessage() != "" {
 		t.Errorf("%s: the error has parts of the answer: %v, %q", name, err, failed.RequestID)
 	}
-	if !strings.Contains(err.Error(), minServer) {
-		t.Errorf("%s: the text does not name the version of the server: %v", name, err)
+	if !strings.Contains(err.Error(), checkHeader) {
+		t.Errorf("%s: the text does not name what the server needs: %v", name, err)
 	}
 }
 
@@ -231,5 +231,73 @@ func TestSDK13_NoRandomValue(t *testing.T) {
 	checkError(t, "write", err, ErrConfig)
 	if err == nil || !strings.Contains(err.Error(), "nothing was sent") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// TestSDK13_HealthAndReady checks when the client asks a second time. A busy server is an answer for Ready.
+func TestSDK13_HealthAndReady(t *testing.T) {
+	const right, broken, wrong, busy = 'r', 'b', 'w', 's'
+	for _, test := range []struct {
+		op, answers string
+		isReady     bool
+		want        Kind
+		sent        int32
+	}{
+		{"ready", "r", true, "", 1},
+		{"ready", "br", true, "", 2},
+		{"ready", "bbr", true, "", 3},
+		{"ready", "bbbr", false, ErrConnection, 3},
+		{"ready", "wr", true, "", 2},
+		{"ready", "wwr", false, ErrProtocol, 2},
+		{"ready", "sr", false, "", 1},
+		{"ready", "bsr", false, "", 2},
+		{"health", "br", true, "", 2},
+		{"health", "wr", true, "", 2},
+		{"health", "wwr", false, ErrProtocol, 2},
+		{"health", "sr", true, "", 2},
+		{"health", "sssr", false, ErrBusy, 3},
+	} {
+		t.Run(test.op+" "+test.answers, func(t *testing.T) {
+			t.Parallel()
+			var count atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				kind := test.answers[min(int(count.Add(1)), len(test.answers))-1]
+				check := r.Header.Get(checkHeader)
+				if kind == wrong {
+					check = otherCheck(check)
+				}
+				w.Header().Set(checkHeader, check)
+				switch kind {
+				case broken:
+					panic(http.ErrAbortHandler)
+				case busy:
+					w.Header().Set("Lobster-Api-Version", "1")
+					w.Header().Set("Content-Type", typeJSON)
+					w.Header().Set("Retry-After", "0")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = io.WriteString(w, `{"error":{"code":"busy","message":"a"}}`)
+				case right, wrong:
+					answerText(w, "ok\n")
+				}
+			}))
+			defer server.Close()
+			client := newClient(t, server.URL)
+			var isReady bool
+			var err error
+			if test.op == "ready" {
+				isReady, err = client.Ready(t.Context())
+			} else {
+				err = client.Health(t.Context())
+				isReady = err == nil
+			}
+			if test.want != "" {
+				checkError(t, test.op, err, test.want)
+			} else if err != nil {
+				t.Error(err)
+			}
+			if isReady != test.isReady || count.Load() != test.sent {
+				t.Errorf("ready: %t, sent %d times", isReady, count.Load())
+			}
+		})
 	}
 }
