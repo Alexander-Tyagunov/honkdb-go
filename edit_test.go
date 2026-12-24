@@ -411,6 +411,24 @@ func TestEdit_Time(t *testing.T) {
 	_, err = server.client(t).Edit(ctx, "products", 7, []string{"stock"}, sell(&runs), nil)
 	check("stopped before", err, context.Canceled, server, 0)
 
+	// The time ends after record_changed, before there is a second write. No answer comes to the second read.
+	server = stockServer("changed", "saved")
+	held := func(w http.ResponseWriter, r *http.Request) {
+		if reads, _ := server.sent(); r.URL.Path == "/v1/query" && len(reads) == 1 {
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+			return
+		}
+		server.ServeHTTP(w, r)
+	}
+	runs = 0
+	_, err = newClient(t, serve(t, held).URL, WithTimeout(400*time.Millisecond)).Edit(
+		t.Context(), "products", 7, []string{"stock"}, sell(&runs), nil)
+	check("the time ends after a change", err, context.DeadlineExceeded, server, 1)
+	if runs != 1 {
+		t.Errorf("%d runs", runs)
+	}
+
 	client := newClient(t, serve(t, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }).URL)
 	_, err = client.Edit(t.Context(), "products", 7, []string{"stock"}, sell(&runs), nil)
 	checkError(t, "a lost read", err, ErrConnection)
