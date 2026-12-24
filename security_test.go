@@ -226,8 +226,8 @@ func TestSDK09_Tokens(t *testing.T) {
 func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 	// A new function must be looked at here: no option may turn a check off, and nothing may put a
 	// value into the text of a query.
-	want := strings.Fields(`Appointment.String Backup.Format Backup.LogValue Change.Format Change.LogValue Choice Client.Backup Client.Close Client.Describe
-		Client.DownloadFile Client.DryRun Client.Format Client.Health Client.History Client.LogValue
+	want := strings.Fields(`Appointment.String Backup.Format Backup.LogValue Change.Expect Change.Format Change.LogValue Choice Client.Backup Client.Close Client.Describe
+		Client.DownloadFile Client.DryRun Client.Edit Client.Format Client.Health Client.History Client.LogValue
 		Client.Query Client.Ready Client.UploadFile Client.Write Date.String Decimal.Rat Decimal.String
 		Defaults.Format Defaults.LogValue Delete DryRunResult.Format DryRunResult.LogValue Error.Error
 		Error.Format Error.Is Error.LogValue Error.Position Error.ServerHint Error.ServerMessage Error.Span
@@ -235,6 +235,8 @@ func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 		History.LogValue HistoryEntry.Format HistoryEntry.LogValue Insert Kind.Error Link Money New
 		NewFile.Format NewFile.LogValue Operation Param.Format Param.LogValue ParseDate ParseDecimal
 		Query.Format Query.LogValue Record.Format Record.LogValue RecordChange.Format RecordChange.LogValue
+		RecordView.Appointment RecordView.Bool RecordView.Date RecordView.Decimal RecordView.Float RecordView.Format
+		RecordView.Int RecordView.IsNull RecordView.Link RecordView.LogValue RecordView.Text RecordView.Time
 		Result.Format Result.LogValue Result.Records State.Format State.LogValue Stats.Format Stats.LogValue
 		Undo Update WithConnectTimeout WithReuseConnections WithRootCAs WithTimeout WriteOptions.Format WriteOptions.LogValue
 		WriteResult.Format WriteResult.LogValue`)
@@ -387,9 +389,10 @@ func sources(t *testing.T) []string {
 
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 	want := strings.Fields(`.gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md LICENSE README.md SECURITY.md address.go
-		check_test.go client.go conformance_test.go conn.go contract_test.go decode.go docs/guide.md encode.go errors.go example_test.go files.go go.mod
-		held-tests.txt http_test.go ids_test.go late_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go
-		scripts/check.sh security_test.go server_test.go tls_test.go transport.go types.go values.go values_test.go`)
+		check_test.go client.go conformance_test.go conn.go contract_test.go decode.go docs/guide.md edit.go edit_server_test.go
+		edit_test.go encode.go errors.go example_test.go files.go go.mod held-tests.txt http_test.go ids_test.go late_test.go
+		names.go names_test.go params.go proxy_test.go records.go review_test.go scripts/check.sh security_test.go
+		server_test.go tls_test.go transport.go types.go values.go values_test.go view.go`)
 	// TestConformanceFiles looks at these: they are a copy, and their tokens are not real.
 	files := slices.DeleteFunc(sources(t), func(name string) bool { return strings.HasPrefix(name, "conformance/") })
 	slices.Sort(files)
@@ -446,5 +449,6 @@ func dataObjects() []any {
 		DryRunResult{Triggers: raw}, RecordChange{Before: state},
 		History{Changes: []HistoryEntry{{Reason: markValue}}}, HistoryEntry{Before: state},
 		Backup{File: markValue}, &Backup{File: markValue},
+		RecordView{map[string]viewValue{"a": {"string", markValue}}}, insertMark()[0].Expect(Record{"a": markValue}),
 	}
 }

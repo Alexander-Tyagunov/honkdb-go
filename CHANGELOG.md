@@ -6,6 +6,7 @@ The first version of the client, for version 1 of the API of LobsterDB:
 
 - Queries with parameters, writes, a test run of a write, the history, files, a backup and the description of the
   database.
+- `Edit` and `Expect`: a change that does not replace what another client wrote in the meantime.
 - Connections with `https`, and with `http` only on the same computer.
 - An error for each result that is not clear, and no repeated write.
 - `InsertedIDs` of a write has pointers. An entry is `nil` when a repeated answer does not tell the id.

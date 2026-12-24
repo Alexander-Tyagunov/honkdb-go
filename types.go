@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"time"
 )
 
@@ -159,6 +160,16 @@ func Update(collection string, id int64, record Record) Change {
 // Delete removes a record.
 func Delete(collection string, id int64) Change {
 	return Change{"delete", map[string]any{"collection": collection, "id": id}}
+}
+
+// Expect returns the update or delete with the values that the program read before. When one of them is different
+// now, the server saves nothing of the write, and the error is [ErrRecordChanged]. values has at least one field,
+// and no file, json or computed one. nil is for a field without a value.
+func (c Change) Expect(values Record) Change {
+	args := make(map[string]any, len(c.args)+1)
+	maps.Copy(args, c.args)
+	args["expected"] = values
+	return Change{c.op, args}
 }
 
 // Undo takes back an earlier change.

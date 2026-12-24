@@ -503,7 +503,11 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 	if failed.Status != c.Answer.Status || c.Answer.Code != "" && failed.Code != c.Answer.Code {
 		return fmt.Sprintf("the client has the status %d and the code %q", failed.Status, failed.Code)
 	}
-	if !errors.Is(err, kindOf(c.Answer.Status)) {
+	kind := kindOf(c.Answer.Status)
+	if c.Answer.Code == codeChanged {
+		kind = ErrRecordChanged
+	}
+	if !errors.Is(err, kind) {
 		return fmt.Sprintf("the client has the kind %v", failed.Kind)
 	}
 	return ""

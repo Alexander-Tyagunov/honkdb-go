@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -27,6 +28,9 @@ const (
 	ErrAuth Kind = "auth"
 	// ErrRequest: the client or the server refused the input. Nothing was saved.
 	ErrRequest Kind = "request"
+	// ErrRecordChanged: a record no longer has the values that the write expects. Nothing was saved. Read the record
+	// again before you decide what to write.
+	ErrRecordChanged Kind = "record changed"
 	// ErrBusy: the server has no place for the call now.
 	ErrBusy Kind = "busy"
 	// ErrServer: the server failed.
@@ -48,12 +52,13 @@ type Error struct {
 	Kind Kind
 	// Op is the call, such as "query". It is empty when nothing was sent.
 	Op string
-	// Status is the HTTP status, or 0 without an answer.
+	// Status is the HTTP status, or 0 when no answer with an error is the reason.
 	Status int
 	// Code is the reason for programs, such as "not_unique". It is empty when the answer does not come
-	// from the API. The server can have codes that are not in its documentation yet. Two codes come from the
+	// from the API. The server can have codes that are not in its documentation yet. Two codes come only from the
 	// client: "repeated_name" is for an answer with an object that has a name twice, and "request_check_failed" for
-	// an answer that has no proof that it is for this request.
+	// an answer that has no proof that it is for this request. [Client.Edit] also makes "record_not_found" itself, with the
+	// status 0, when its query finds no record.
 	Code string
 	// RequestID finds the request in the log of the server. It can be empty.
 	RequestID string
@@ -175,9 +180,18 @@ func (e *Error) addDetails(body []byte) *Error {
 	if read.Start != nil && read.End != nil && *read.Start >= 0 && *read.End >= *read.Start {
 		text.start, text.end, text.hasSpan = *read.Start, *read.End, true
 	}
+	if read.Code == codeChanged && e.Status == http.StatusConflict {
+		// Its text could tell what the other client wrote, so only the position stays.
+		e.Kind, text = ErrRecordChanged, &serverText{position: text.position}
+	}
 	e.Code, e.details = read.Code, text
 	return e
 }
+
+const (
+	codeChanged  = "record_changed"
+	codeNotFound = "record_not_found"
+)
 
 // isCode accepts only letters and _, because the code is in the text of an error.
 func isCode(text string) bool {

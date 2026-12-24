@@ -530,9 +530,13 @@ func TestServer_Examples(t *testing.T) {
 		return text.String()
 	}
 	before := rows()
+	quantity := readInt64(t, client, "items | where id = 2 | select quantity")
 	out := runExamples(t, address, token, "")
 	if after := rows(); out != "3\n1\n"+after || after == before || !strings.Contains(after, "Lamp 24.5\n") {
 		t.Errorf("the examples printed %s", out)
+	}
+	if now := readInt64(t, client, "items | where id = 2 | select quantity"); now != quantity+1 {
+		t.Errorf("the quantity was %d and is %d", quantity, now)
 	}
 	result, err := client.Query(t.Context(), Query{Text: "items | where id = 1 | select id"})
 	if err != nil || len(result.Rows) != 0 {
@@ -551,7 +555,7 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	}
 	program := strings.Replace(string(source), "package lobsterdb_test", "package main", 1)
 	program = strings.ReplaceAll(program, "127.0.0.1:7600", address)
-	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n}\n"
+	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n}\n"
 	module, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
@@ -632,26 +636,29 @@ func skipHeld(t *testing.T) {
 	}
 }
 
-// The guide shows the examples that TestServer_Examples runs. This compares the text and runs nothing from the guide.
+// The guide and the README show the examples that TestServer_Examples runs. This compares the text and runs nothing from
+// the pages.
 func TestGuideQuotesTheExamples(t *testing.T) {
-	guide, err := os.ReadFile("docs/guide.md")
-	if err != nil {
-		t.Fatal(err)
-	}
 	examples, err := os.ReadFile("example_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks := strings.Split(string(guide), "```go\n")[1:]
-	for _, block := range blocks {
-		block, _, _ = strings.Cut(block, "```")
-		block = "\t" + strings.ReplaceAll(strings.TrimSuffix(block, "\n"), "\n", "\n\t")
-		if !strings.Contains(string(examples), "{\n"+block+"\n}") {
-			t.Errorf("no example has this text:\n%s", block)
+	for page, count := range map[string]int{"docs/guide.md": 4, "README.md": 1} {
+		text, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(blocks) != 3 {
-		t.Errorf("the guide has %d examples", len(blocks))
+		blocks := strings.Split(string(text), "```go\n")[1:]
+		for _, block := range blocks {
+			block, _, _ = strings.Cut(block, "```")
+			block = "\t" + strings.ReplaceAll(strings.TrimSuffix(block, "\n"), "\n", "\n\t")
+			if !strings.Contains(string(examples), "{\n"+block+"\n}") {
+				t.Errorf("no example has this text of %s:\n%s", page, block)
+			}
+		}
+		if len(blocks) != count {
+			t.Errorf("%s has %d examples", page, len(blocks))
+		}
 	}
 }
 

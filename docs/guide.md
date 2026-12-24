@@ -27,7 +27,7 @@ The examples work with the demo shop. `lobster demo shop.lobster` makes it, and 
 [page about the server](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#start) tells how to start
 a server with it.
 
-The three examples on this page are the inside of a function. They use these packages of Go: `context`, `errors`,
+The four examples on this page are the inside of a function. They use these packages of Go: `context`, `errors`,
 `fmt`, `log` and `os`. The name of the client is `lobsterdb`, from `github.com/Alexander-Tyagunov/lobsterdb-go`.
 
 ```go
@@ -89,6 +89,91 @@ For `in $name`, give a `[]any`, a `[]string` or a `[]int64`.
 
 A `json` value is the text that the database has. An object in it can have a name two times, and the client does not
 change this. Many programs, also `encoding/json`, then use only the last value.
+
+## Change a record
+
+Two programs can read the same record, calculate and write. Then the later write replaces the earlier one, and a change
+is lost. `Edit` prevents this. It needs a token with the role `write`.
+
+**Warning: this example changes item 2.** Try it with the demo shop.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+// Warning: this changes item 2. Try it with the demo shop.
+addOne := func(_ context.Context, item *lobsterdb.RecordView) (lobsterdb.Record, error) {
+	quantity, err := item.Int("quantity")
+	if err != nil {
+		return nil, err
+	}
+	return lobsterdb.Record{"quantity": quantity + 1}, nil
+}
+_, err = db.Edit(context.Background(), "items", 2, []string{"quantity"}, addOne, nil)
+if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	log.Fatal("The change can be saved or not. Look before you make it again.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+1. `Edit` reads the fields in the list, here `quantity`, and calls your function with them.
+2. It sends the fields that the function returns, together with the values that it read.
+3. The server compares and saves in one step. When one of the values is different now, it saves nothing. `Edit` waits a
+   short time and starts again, at most 5 times in total.
+
+Put each field that the function uses into the list. `Edit` does not notice a change of another field.
+
+**The function must only calculate.** It can run up to 5 times, so it must not send mail, charge money or do anything
+else outside the database. Do that after `Edit` has returned without an error.
+
+- The function gets a `RecordView`. Its methods, such as `Int`, `Decimal` and `Text`, return an error for null, so a
+  missing value does not count as 0. `IsNull` tells if a field has no value.
+- The function can return only fields from the list. When it returns none, nothing is written, and `Edit` returns `nil`
+  for the result and `nil` for the error.
+- An error of the function stops `Edit`. The caller gets this error as it is, and nothing is saved.
+- After the 5th time, the error is `ErrRecordChanged`, and nothing was saved. This can happen when many clients change
+  one record. You can call `Edit` again.
+- After `ErrUnknownOutcome`, the change can be saved. `Edit` stops at once and does not call the function again.
+- The time limit of a call is for all runs together. It does not stop your function, but the context that the function
+  gets ends with it. After `ErrTimeout`, nothing was saved.
+- When there is no such record, or the token cannot read it, the code is `record_not_found`. `Status` is 0, because the
+  query itself did not fail.
+- The last argument can have a `Reason` for the history, as in `Write`.
+
+The list cannot have:
+
+- a field of the type `file` or `json`, or of a type that this version does not know. `Edit` refuses it before the
+  function runs.
+- a computed field. The server refuses it with `invalid_value` and saves nothing, but the function has already run one
+  time.
+- `id`, which never changes.
+- a field with the name `not`, `true`, `false` or `null`, in upper or lower case. In a query, these words mean something
+  else. You can still change such a field with `Update` and `Expect`.
+
+Names keep upper and lower case, so `total` and `Total` are two fields. The name of a collection cannot be `select` or
+`from`.
+
+`Edit` is for a server that reads each `float` exactly. The server in [COMPATIBILITY.md](../COMPATIBILITY.md) does not do
+this for very large and very small ones yet. With such a value in the list, `Edit` saves nothing and returns
+`ErrRecordChanged` or `ErrRequest`.
+
+### Expect old values yourself
+
+`Expect` adds the values that you read before to an `Update` or a `Delete`:
+
+```text
+lobsterdb.Update("items", 2, lobsterdb.Record{"quantity": 4}).Expect(lobsterdb.Record{"quantity": 3})
+```
+
+When one of them is different now, `Write` saves nothing of the call, and the error is `ErrRecordChanged`. `Position()`
+is the number of the change. The client does not repeat the write. Read the record again before you decide. `nil` is for
+a field without a value.
+
+Without `Edit` or `Expect`, the later write replaces the fields that it has.
 
 ## Write
 
@@ -209,6 +294,7 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 | --- | --- |
 | `ErrConfig` | the address, the token or an option is not valid. Nothing was sent |
 | `ErrRequest` | the client or the server refused the input. Nothing was saved |
+| `ErrRecordChanged` | a record does not have the values that the write expects. Nothing was saved |
 | `ErrAuth` | the token is not valid, or its role does not permit the call |
 | `ErrConnection` | there is no connection, or it broke. A write was not sent |
 | `ErrTimeout` | there was no answer in time, or the context stopped the call. No write was saved |
@@ -217,11 +303,11 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 | `ErrProtocol` | the answer is not one of this API, or it is too large |
 | `ErrUnknownOutcome` | a write was sent, and there is no clear answer. **It can be saved** |
 
-- `Code` is the reason for programs, such as `not_unique`. Two codes come from the client. `repeated_name` is for an
+- `Code` is the reason for programs, such as `not_unique`. Two codes come only from the client. `repeated_name` is for an
   answer with an object that has a name two times, because two programs can read it in two ways. `request_check_failed`
   is for an answer that has no proof that it is for this request, see [Connection](#connection).
 - `RequestID` finds the call in the log of the server.
-- `Position()` is the number of the wrong change, and `Span()` is the wrong part of the query.
+- `Position()` is the number of the change, and `Span()` is the wrong part of the query.
 - The text of an error has no value, no token and no address.
 - `ServerMessage()` and `ServerHint()` return the text of the server. It can have names of collections, fields and
   choices, and names from your request. Do not log it, and do not show it to other people.
@@ -262,7 +348,7 @@ slower.
 | Limit | Value |
 | --- | --- |
 | Time for a connection, and again for its TLS handshake | 5 s, or `WithConnectTimeout` |
-| Time for a call with its repetitions | 40 s, or `WithTimeout` |
+| Time for a call with its repetitions, and for all runs of `Edit` | 40 s, or `WithTimeout` |
 | Time for a call with a file | 150 s, or `WithTimeout` |
 | Connections | 64 |
 | Size of a request | 4 MiB |
@@ -270,6 +356,7 @@ slower.
 | Size of an answer | 17 MiB, with 100,000 rows and 4,000,000 values |
 | Parameters of a query | 1,000 |
 | Values in the list of a parameter | 10,000 |
+| Runs of the function of `Edit` | 5 |
 | Lists and objects inside of each other, in a request | 64 levels |
 | Lists and objects inside of each other, in an answer | 131 levels |
 
@@ -277,6 +364,8 @@ The client repeats a read at most two times: after a broken connection, and afte
 has the header `Retry-After`. It waits for the time in this header, at most 10 s, and never longer than the time of the
 call. The reads are `Describe`, `Query`, `History`, `DownloadFile`, `Health` and `Ready`. A busy server is an answer for
 `Ready`, so this call does not wait for it. The client repeats no write, no backup and no `DryRun`.
+`Edit` makes a new write after it has read the record again, and only when the server told that the earlier one saved
+nothing.
 
 ## Tests
 
@@ -287,5 +376,5 @@ scripts/check.sh /path/to/go /path/to/lobster
 The first argument is the program `go`, and the second is the program `lobster`. The script downloads nothing. It runs
 the checks of the code and all tests, and fails when a test did not run.
 
-The three examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
+The four examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
 shop, and another one compares them with this page.
