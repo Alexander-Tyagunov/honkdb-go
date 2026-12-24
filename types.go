@@ -197,7 +197,7 @@ func (o WriteOptions) LogValue() slog.Value { return slog.StringValue(o.summary(
 // WriteResult is the answer to a write that is on the disk.
 type WriteResult struct {
 	// InsertedIDs has one entry for each new record, in the order of the changes. An entry is nil when the server does
-	// not tell the id. This is only so in a repeated answer, and this client asks for none.
+	// not tell the id. This is only so when Replayed is true.
 	InsertedIDs []*int64
 	// Change is the number in the history. It is 0 when the database keeps none, when nothing changed,
 	// and for a token with a role of the database.
@@ -208,7 +208,10 @@ type WriteResult struct {
 	AreDefaultsCut bool
 	// Triggers has the triggers that ran, as JSON.
 	Triggers json.RawMessage
-	// RequestID finds the call in the log of the server.
+	// Replayed is true when an earlier try of this call saved the changes, and its answer was lost. Then Defaults and
+	// Triggers are empty, also when the server added values or ran triggers. See [WithWriteKeys].
+	Replayed bool
+	// RequestID finds the call in the log of the server. When Replayed is true, it is that of the last try.
 	RequestID string
 }
 

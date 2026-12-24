@@ -33,9 +33,10 @@ const (
 	markID    = "0123456789abcdef0123456789abcdef"
 )
 
+// newClient makes a client for a server of a test. Its writes have no keys, because most tests look at one request.
 func newClient(t *testing.T, address string, options ...Option) *Client {
 	t.Helper()
-	client, err := New(address, markToken, options...)
+	client, err := New(address, markToken, append([]Option{WithWriteKeys(false)}, options...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +239,7 @@ func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 		RecordView.Appointment RecordView.Bool RecordView.Date RecordView.Decimal RecordView.Float RecordView.Format
 		RecordView.Int RecordView.IsNull RecordView.Link RecordView.LogValue RecordView.Text RecordView.Time
 		Result.Format Result.LogValue Result.Records State.Format State.LogValue Stats.Format Stats.LogValue
-		Undo Update WithConnectTimeout WithReuseConnections WithRootCAs WithTimeout WriteOptions.Format WriteOptions.LogValue
+		Undo Update WithConnectTimeout WithReuseConnections WithRootCAs WithTimeout WithWriteKeys WriteOptions.Format WriteOptions.LogValue
 		WriteResult.Format WriteResult.LogValue`)
 	var got []string
 	for _, file := range sources(t) {
@@ -390,8 +391,8 @@ func sources(t *testing.T) []string {
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 	want := strings.Fields(`.gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md LICENSE README.md SECURITY.md address.go
 		check_test.go client.go conformance_test.go conn.go contract_test.go decode.go docs/guide.md edit.go edit_server_test.go
-		edit_test.go encode.go errors.go example_test.go files.go go.mod held-tests.txt http_test.go ids_test.go late_test.go
-		names.go names_test.go params.go proxy_test.go records.go review_test.go scripts/check.sh security_test.go
+		edit_test.go encode.go errors.go example_test.go files.go go.mod held-tests.txt http_test.go ids_test.go keys.go
+		keys_server_test.go keys_test.go late_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go scripts/check.sh security_test.go
 		server_test.go tls_test.go transport.go types.go values.go values_test.go view.go`)
 	// TestConformanceFiles looks at these: they are a copy, and their tokens are not real.
 	files := slices.DeleteFunc(sources(t), func(name string) bool { return strings.HasPrefix(name, "conformance/") })

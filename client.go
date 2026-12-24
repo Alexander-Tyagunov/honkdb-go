@@ -5,8 +5,8 @@
 //
 // A [Client] is safe for many goroutines. Make one, and use it for the life of the program.
 //
-// The client repeats a read after a broken connection or a busy server. It never repeats a write:
-// when the answer to a write is lost, the error is [ErrUnknownOutcome].
+// The client repeats a read after a broken connection or a busy server. It does not repeat a write:
+// when the answer to a write is lost, the error is [ErrUnknownOutcome]. [WithWriteKeys] changes this.
 //
 // It connects only to the given address, uses no proxy, follows no redirect and always checks the
 // certificate. Plain http works only for this computer.
@@ -52,7 +52,8 @@ func (c *Client) LogValue() slog.Value { return slog.StringValue("lobsterdb.Clie
 type settings struct {
 	connect, call, file time.Duration
 	roots               *x509.CertPool
-	reuse               bool
+	reuse, writeKeys    bool
+	now                 func() moment
 }
 
 // Option changes a setting of a new [Client].
@@ -104,6 +105,19 @@ func WithReuseConnections(reuse bool) Option {
 	}
 }
 
+// WithWriteKeys tells if [Client.Write] and [Client.Edit] can send a write again after a lost answer. The default is
+// false. With true, each write has a random key, and the server saves the changes of one key only one time. Before the
+// first write, and then after 10 minutes, the client asks the server if it keeps keys. When it does not, the client
+// sends no key and does not repeat a write.
+//
+// All servers behind the address must have the same database, and not copies of it. [ErrUnknownOutcome] stays possible.
+func WithWriteKeys(use bool) Option {
+	return func(s *settings) error {
+		s.writeKeys = use
+		return nil
+	}
+}
+
 // New makes a client. It does not connect yet. The address is https://HOST[:PORT], or http:// with
 // 127.0.0.1 or [::1]. The client connects to localhost as 127.0.0.1, never ::1.
 func New(address, token string, options ...Option) (*Client, error) {
@@ -114,7 +128,10 @@ func New(address, token string, options ...Option) (*Client, error) {
 	if err := checkToken(token); err != nil {
 		return nil, err
 	}
-	set := settings{connect: connectTimeout, call: callTimeout, file: fileTimeout, reuse: true}
+	set := settings{
+		connect: connectTimeout, call: callTimeout, file: fileTimeout,
+		reuse: true, writeKeys: usesWriteKeys, now: thisMoment,
+	}
 	for _, option := range options {
 		if err := option(&set); err != nil {
 			return nil, err
@@ -185,13 +202,24 @@ func (c *Client) query(ctx context.Context, request map[string]any) (answer, *Re
 func (c *Client) Write(
 	ctx context.Context, changes []Change, options *WriteOptions,
 ) (*WriteResult, error) {
+	return c.write(ctx, changes, options, c.calls.set.now())
+}
+
+// write is Write for a call that began at start.
+func (c *Client) write(
+	ctx context.Context, changes []Change, options *WriteOptions, start moment,
+) (*WriteResult, error) {
 	request, err := writeRequest(changes, options, false)
 	if err != nil {
 		return nil, err
 	}
-	got, err := c.postJSON(ctx, call{op: "write", path: "/v1/write"}, request)
+	prepared, err := jsonCall(call{op: "write", path: "/v1/write"}, request)
 	if err != nil {
 		return nil, err
+	}
+	got, failed := c.calls.write(ctx, prepared, start)
+	if failed != nil {
+		return nil, failed
 	}
 	return written("write", got.body, func() (*WriteResult, bool) { return readSaved(got, len(changes)) })
 }
@@ -229,9 +257,9 @@ func readSaved(got answer, changes int) (*WriteResult, bool) {
 	}
 	saved := &WriteResult{
 		Change: answer.Change, Triggers: answer.Triggers, RequestID: got.requestID(),
-		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete,
+		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete, Replayed: isReplayed(got.header),
 	}
-	isReplayed := isReplayed(got.header)
+	isReplayed := saved.Replayed
 	ids, hasIDs := list(answer.InsertedIDs, changes, readNewID(isReplayed))
 	records, hasTypes := newRecordReader(answer.Types)
 	hasDefaults := true
@@ -456,21 +484,30 @@ func (c *Client) Ready(ctx context.Context) (bool, error) {
 }
 
 func (c *Client) postJSON(ctx context.Context, call call, request map[string]any) (answer, error) {
+	prepared, err := jsonCall(call, request)
+	if err != nil {
+		return answer{}, err
+	}
+	return c.calls.do(ctx, prepared)
+}
+
+// jsonCall adds the bytes of a request to a call. Each try sends these bytes.
+func jsonCall(prepared call, request map[string]any) (call, error) {
 	if !isText(request) {
-		return answer{}, refuse("a text is not valid UTF-8")
+		return call{}, refuse("a text is not valid UTF-8")
 	}
 	body, err := appendJSON(nil, request)
 	if err != nil {
 		// The error of the library can have a part of a value.
-		return answer{}, refuse("the request is not valid JSON")
+		return call{}, refuse("the request is not valid JSON")
 	}
 	if len(body) > maxRequest {
-		return answer{}, refuse("a request can have at most 4 MiB")
+		return call{}, refuse("a request can have at most 4 MiB")
 	}
 	if !isShallow(body, maxRequestDepth) {
-		return answer{}, refuse("a value has too many levels")
+		return call{}, refuse("a value has too many levels")
 	}
-	call.method, call.body, call.max = http.MethodPost, body, maxResponse
-	call.sends, call.want = typeJSON, typeJSON
-	return c.calls.do(ctx, call)
+	prepared.method, prepared.body, prepared.max = http.MethodPost, body, maxResponse
+	prepared.sends, prepared.want = typeJSON, typeJSON
+	return prepared, nil
 }
