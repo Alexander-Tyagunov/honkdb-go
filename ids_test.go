@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -61,6 +62,62 @@ func TestIDsOfAnAnswer(t *testing.T) {
 	}
 	_, err := write(`["6"]`, fmt.Sprintf(defaults, "6", "5"), "yes")
 	checkError(t, "defaults in a repeated answer", err, ErrUnknownOutcome)
+}
+
+// TestServer_RepeatedAnswers gets the id 0 from the real server. The client has no keys yet, so a proxy adds them.
+func TestServer_RepeatedAnswers(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	admin := server.client(t, "http", "admin")
+	mustWrite(t, admin, collection("notes", "owner", "string", "text", "string"),
+		Operation("set_roles", map[string]any{"roles": []any{
+			map[string]any{"name": "own", "rule": "write notes where owner = me()"},
+		}}))
+	const key = "test-of-repeated-answers"
+	var replayed atomic.Bool
+	proxy := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/write" {
+			r.Header.Set("Idempotency-Key", key) // Each token has its own keys.
+		}
+		response, answer, err := server.ask(r)
+		if err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		replayed.Store(response.Header.Get("Lobster-Replayed") == "yes")
+		maps.Copy(w.Header(), response.Header)
+		w.WriteHeader(response.StatusCode)
+		_, _ = w.Write(answer)
+	})
+	all := newClientWith(t, proxy.URL, server.tokenFor(t, "all", "write"))
+	anna := newClientWith(t, proxy.URL, server.tokenFor(t, "anna", "own"))
+	// write saves two notes the first time, and gets the answer again each other time.
+	write := func(client *Client, text string) []*int64 {
+		t.Helper()
+		note := Insert("notes", Record{"owner": "anna", "text": text})
+		return mustWrite(t, client, note, note).InsertedIDs
+	}
+	isRepeated := func(name string, client *Client, text string, want ...*int64) {
+		t.Helper()
+		if got := write(client, text); !replayed.Load() || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: a repeated answer: %v, with other ids than expected", name, replayed.Load())
+		}
+	}
+	first, own := write(all, "a"), write(anna, "b")
+	if replayed.Load() || first[0] == nil || first[1] == nil || own[0] == nil || own[1] == nil {
+		t.Fatal("the first answer has no ids, or it is a repeated one")
+	}
+	isRepeated("nothing changed", all, "a", first...)
+	isRepeated("nothing changed for a role", anna, "b", own...)
+
+	mustWrite(t, admin, Operation("purge", map[string]any{"collection": "notes", "id": *first[0]}))
+	isRepeated("purged", all, "a", nil, first[1])
+	mustWrite(t, admin, Update("notes", *own[1], Record{"owner": "bob"}))
+	isRepeated("hidden from the role", anna, "b", own[0], nil)
+	mustWrite(t, admin, Operation("purge", map[string]any{"collection": "notes", "id": *own[0]}))
+	isRepeated("purged and hidden", anna, "b", nil, nil)
+	if n := readInt64(t, admin, "notes | agg count()"); n != 2 {
+		t.Errorf("there are %d notes, not 2", n)
+	}
 }
 
 func TestLinksOfAnAnswer(t *testing.T) {

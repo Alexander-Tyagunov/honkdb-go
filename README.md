@@ -5,7 +5,41 @@ It uses only the standard library, and needs Go 1.26.12 or a later 1.26, or Go 1
 
 There is no release yet, and the names can change until then.
 
-- [Guide](docs/guide.md): queries, values, writes, files, errors, connections and limits, with examples that a test runs.
+## Change a record
+
+`Edit` reads the fields that you name, calls your function with them, and saves the result. When another client changed
+one of these fields in the meantime, `Edit` reads again and calls the function again. So no change is lost.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+// Warning: this changes item 2. Try it with the demo shop.
+addOne := func(_ context.Context, item *lobsterdb.RecordView) (lobsterdb.Record, error) {
+	quantity, err := item.Int("quantity")
+	if err != nil {
+		return nil, err
+	}
+	return lobsterdb.Record{"quantity": quantity + 1}, nil
+}
+_, err = db.Edit(context.Background(), "items", 2, []string{"quantity"}, addOne, nil)
+if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	log.Fatal("The change can be saved or not. Look before you make it again.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+The function can run up to 5 times. It must only calculate, and not send mail, charge money or do anything else outside
+the database. The [guide](docs/guide.md#change-a-record) has the details, and the start of a server for this example.
+
+## More
+
+- [Guide](docs/guide.md): queries, values, changes, writes, files, errors, connections and limits, with examples that a
+  test runs.
 - [COMPATIBILITY.md](COMPATIBILITY.md): the versions in the tests, and what is not tested.
 - [SECURITY.md](SECURITY.md): how to report a problem.
 - [CHANGELOG.md](CHANGELOG.md): what changed.

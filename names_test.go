@@ -152,10 +152,10 @@ func TestSDK14_RepeatedNamesInOtherAnswers(t *testing.T) {
 
 	for _, status = range []int{400, 409, 503} {
 		for _, answer = range []string{
-			`{"error":{"code":"in_progress","code":"not_unique"}}`,
-			`{"error":{"code":"in_progress","\u0063ode":"not_unique"}}`,
+			`{"error":{"code":"internal","code":"not_unique"}}`,
+			`{"error":{"code":"internal","\u0063ode":"not_unique"}}`,
 			`{"error":{"code":"not_unique","new":{"a":1,"a":2}}}`,
-			`{"error":{"code":"not_unique"},"error":{"code":"in_progress"}}`,
+			`{"error":{"code":"not_unique"},"error":{"code":"internal"}}`,
 			`{"error":{"code":"not_unique"},"new":[` + twice + `]}`,
 		} {
 			_, err = client.Write(t.Context(), insertMark(), nil)
@@ -167,7 +167,7 @@ func TestSDK14_RepeatedNamesInOtherAnswers(t *testing.T) {
 			}
 		}
 		// These two names are different, but another program could take the second one for the code.
-		answer = `{"error":{"code":"in_progress","Code":"not_unique"}}`
+		answer = `{"error":{"code":"internal","Code":"not_unique"}}`
 		_, err = client.Write(t.Context(), insertMark(), nil)
 		checkCode(t, answer, err, ErrUnknownOutcome, "")
 	}

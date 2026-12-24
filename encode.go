@@ -3,7 +3,9 @@ package lobsterdb
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"time"
 	"unicode/utf8"
 )
@@ -19,6 +21,14 @@ const (
 func encodeChange(change Change) (map[string]any, error) {
 	if change.op == "" {
 		return nil, refuse("it has no operation")
+	}
+	if values, ok := change.args["expected"].(Record); ok {
+		if change.op != "update" && change.op != "delete" {
+			return nil, refuse("only an update or a delete can expect values")
+		}
+		if len(values) == 0 {
+			return nil, refuse("Expect needs at least one value")
+		}
 	}
 	encoded := make(map[string]any, len(change.args)+1)
 	for name, value := range change.args {
@@ -148,6 +158,43 @@ func encodeValue(value any, depth int) (any, error) {
 		return out, nil
 	default:
 		return nil, refuse(fmt.Sprintf("a value cannot have the type %T", value))
+	}
+}
+
+// appendJSON writes a value of encodeValue. A json.RawMessage keeps each byte, but the library would change some.
+func appendJSON(out []byte, value any) ([]byte, error) {
+	var err error
+	switch v := value.(type) {
+	case json.RawMessage:
+		return append(out, v...), nil
+	case map[string]any:
+		out = append(out, '{')
+		for i, name := range slices.Sorted(maps.Keys(v)) {
+			if i > 0 {
+				out = append(out, ',')
+			}
+			if out, err = appendJSON(out, name); err != nil {
+				return nil, err
+			}
+			if out, err = appendJSON(append(out, ':'), v[name]); err != nil {
+				return nil, err
+			}
+		}
+		return append(out, '}'), nil
+	case []any:
+		out = append(out, '[')
+		for i, item := range v {
+			if i > 0 {
+				out = append(out, ',')
+			}
+			if out, err = appendJSON(out, item); err != nil {
+				return nil, err
+			}
+		}
+		return append(out, ']'), nil
+	default:
+		text, err := json.Marshal(v)
+		return append(out, text...), err
 	}
 }
 

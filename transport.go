@@ -212,7 +212,7 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		use.close()
 		t.http.CloseIdleConnections()
 		failed := protocolError(call.op, "the answer has no proof that it is for this request. "+
-			"This needs a server that sends the header "+checkHeader+" back")
+			"This needs a server that sends the header "+checkHeader+" back, as LobsterDB 0.2.0 and later versions do")
 		failed.Code = codeWrongCheck
 		return fail(onNewConnection, failed)
 	}
@@ -304,8 +304,8 @@ func refused(call call, response *http.Response, use *connUse) (answer, time.Dur
 	savedNothing := false
 	if failed.Code != "" {
 		failed.reason = ""
-		savedNothing = status < 500 && failed.Code != "in_progress" ||
-			status == http.StatusServiceUnavailable || status == http.StatusInsufficientStorage
+		savedNothing = status < 500 || status == http.StatusServiceUnavailable ||
+			status == http.StatusInsufficientStorage
 	}
 	if !savedNothing && !call.isRead {
 		return answer{}, -1, unknown(failed)

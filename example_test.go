@@ -10,7 +10,7 @@ import (
 	lobsterdb "github.com/Alexander-Tyagunov/lobsterdb-go"
 )
 
-// TestExamples and TestServer_Examples run each example. TestGuideQuotesTheExamples compares the guide with their text.
+// TestExamples and TestServer_Examples run each example. TestGuideQuotesTheExamples compares the pages with their text.
 
 func Example() {
 	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
@@ -31,6 +31,29 @@ func Example() {
 	}
 	for _, row := range result.Rows {
 		fmt.Println(row[0], row[1])
+	}
+}
+
+func Example_edit() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	// Warning: this changes item 2. Try it with the demo shop.
+	addOne := func(_ context.Context, item *lobsterdb.RecordView) (lobsterdb.Record, error) {
+		quantity, err := item.Int("quantity")
+		if err != nil {
+			return nil, err
+		}
+		return lobsterdb.Record{"quantity": quantity + 1}, nil
+	}
+	_, err = db.Edit(context.Background(), "items", 2, []string{"quantity"}, addOne, nil)
+	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+		log.Fatal("The change can be saved or not. Look before you make it again.")
+	}
+	if err != nil {
+		log.Fatal(err)
 	}
 }
 

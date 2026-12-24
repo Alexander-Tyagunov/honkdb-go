@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// codeRepeatedName is a code of an [Error] that comes from the client. The other one is codeWrongCheck.
+// codeRepeatedName is a code of an [Error] that comes only from the client, like codeWrongCheck.
 const codeRepeatedName = "repeated_name"
 
 // maxNames is the most names in one object of an answer, because each one needs far more memory than its bytes.

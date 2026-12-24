@@ -31,7 +31,7 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 		{404, both, "record_not_found", ErrRequest, ErrRequest},
 		{408, both, "request_timeout", ErrTimeout, ErrTimeout},
 		{409, both, "not_unique", ErrRequest, ErrRequest},
-		{409, both, "in_progress", ErrUnknownOutcome, ErrRequest},
+		{409, both, "key_reused", ErrRequest, ErrRequest},
 		{409, both, "a_new_code", ErrRequest, ErrRequest},
 		{413, both, "request_too_large", ErrRequest, ErrRequest},
 		{421, both, "wrong_host", ErrRequest, ErrRequest},
@@ -273,6 +273,11 @@ func TestExamples(t *testing.T) {
 		want := ""
 		switch r.Method + " " + r.URL.String() {
 		case "POST /v1/query":
+			if bytes.Contains(body, []byte("quantity")) {
+				want = `{"params":{"id":2},"query":"items | where id = $id | select id, quantity"}`
+				answerJSON(w, `{"columns":["id","quantity"],"types":["int","int"],"rows":[["2","3"]],"stats":{"rows":1,"truncated":false}}`)
+				break
+			}
 			want = `{"params":{"least":{"type":"decimal","value":"5"}},"query":"products | where price \u003e $least | sort -price | select name, price"}`
 			answerJSON(w, `{"columns":["name","price"],"types":["string","decimal"],"rows":[["Pen","24.50"],["Lamp","24.50"]],"stats":{"rows":2,"truncated":false}}`)
 		case "POST /v1/write":
@@ -281,6 +286,11 @@ func TestExamples(t *testing.T) {
 					`{"name":"scan","type":"file"}],"op":"create_collection"},{"collection":"documents","op":"insert",` +
 					`"record":{"scan":{"content":"MjQuNTAgRVVSCg==","name":"march.txt"},"title":"Bill of March"}}]}`
 				answerJSON(w, savedOne)
+				break
+			}
+			if bytes.Contains(body, []byte("quantity")) {
+				want = `{"changes":[{"collection":"items","expected":{"quantity":"3"},"id":2,"op":"update","record":{"quantity":4}}]}`
+				answerJSON(w, savedAnswer)
 				break
 			}
 			want = `{"changes":[{"collection":"products","op":"insert","record":{"name":"Lamp","price":"24.5"}},` +

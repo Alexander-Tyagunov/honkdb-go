@@ -137,6 +137,15 @@ func (c *Client) Describe(ctx context.Context) (string, error) {
 
 // Query runs a query.
 func (c *Client) Query(ctx context.Context, query Query) (*Result, error) {
+	request, err := queryRequest(query)
+	if err != nil {
+		return nil, err
+	}
+	_, result, err := c.query(ctx, request)
+	return result, err
+}
+
+func queryRequest(query Query) (map[string]any, error) {
 	if query.MaxRows < 0 {
 		return nil, refuse("MaxRows must not be negative")
 	}
@@ -154,18 +163,22 @@ func (c *Client) Query(ctx context.Context, query Query) (*Result, error) {
 	if query.Zone != "" {
 		request["zone"] = query.Zone
 	}
+	return request, nil
+}
+
+func (c *Client) query(ctx context.Context, request map[string]any) (answer, *Result, error) {
 	got, err := c.postJSON(ctx, call{
 		op: "query", path: "/v1/query", isRead: true, canRepeat: true,
 	}, request)
 	if err != nil {
-		return nil, err
+		return answer{}, nil, err
 	}
 	result, err := decodeResult(got.body)
 	if err != nil {
-		return nil, err
+		return answer{}, nil, err
 	}
 	result.RequestID = got.requestID()
-	return result, nil
+	return got, result, nil
 }
 
 // Write saves all changes, or none of them. It returns when they are on the disk. options can be nil.
@@ -446,7 +459,7 @@ func (c *Client) postJSON(ctx context.Context, call call, request map[string]any
 	if !isText(request) {
 		return answer{}, refuse("a text is not valid UTF-8")
 	}
-	body, err := json.Marshal(request)
+	body, err := appendJSON(nil, request)
 	if err != nil {
 		// The error of the library can have a part of a value.
 		return answer{}, refuse("the request is not valid JSON")
