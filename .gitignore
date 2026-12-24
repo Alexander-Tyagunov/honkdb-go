@@ -1,0 +1,4 @@
+*.test
+*.out
+*.lobster
+.DS_Store
