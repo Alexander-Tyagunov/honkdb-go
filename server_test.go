@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,6 +45,7 @@ func startServerWith(t *testing.T, command string, args ...string) *realServer {
 // startServerAfter makes the database with a function, which can call the program before the server uses the file.
 func startServerAfter(t *testing.T, prepare func(*realServer), args ...string) *realServer {
 	t.Helper()
+	skipHeld(t)
 	bin := os.Getenv("LOBSTER_BIN")
 	if bin == "" {
 		t.Skip("LOBSTER_BIN is not set")
@@ -605,6 +607,19 @@ func goVersion(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// skipHeld skips a test whose name is in held-tests.txt, before anything starts. scripts and reports count these tests
+// apart from the others.
+func skipHeld(t *testing.T) {
+	t.Helper()
+	names, err := os.ReadFile("held-tests.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(strings.Fields(string(names)), t.Name()) {
+		t.Skip("HELD: this test waits for an approval")
+	}
 }
 
 func TestReadme(t *testing.T) {
