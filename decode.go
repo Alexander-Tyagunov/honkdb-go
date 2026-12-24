@@ -3,6 +3,7 @@ package lobsterdb
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,10 @@ func decodeResult(body []byte) (*Result, error) {
 	read := make([]decoder, len(types))
 	for i, name := range types {
 		read[i] = decoderOf(name)
+		if kind, _, _ := strings.Cut(name, " "); kind == "link" {
+			// A query can return a parameter of the caller, and this can be a 0 with the type of a link.
+			read[i] = intDecoder(0)
+		}
 	}
 	rows := make([][]any, 0, stats.Rows)
 	hasRows := items(answer.Rows, func(raw []byte) bool {
@@ -155,15 +160,9 @@ func decoderOf(name string) decoder {
 	kind, _, _ := strings.Cut(name, " ")
 	switch kind {
 	case "int":
-		return func(raw []byte) (any, bool) {
-			v, ok := readInt(raw)
-			return v, ok
-		}
+		return intDecoder(math.MinInt64)
 	case "link":
-		return func(raw []byte) (any, bool) {
-			v, ok := readID(raw)
-			return v, ok
-		}
+		return intDecoder(1)
 	case "float":
 		return func(raw []byte) (any, bool) {
 			v, err := strconv.ParseFloat(string(raw), 64)
@@ -210,20 +209,43 @@ func decoderOf(name string) decoder {
 	}
 }
 
+func intDecoder(least int64) decoder {
+	return func(raw []byte) (any, bool) {
+		v, ok := readInt(raw)
+		return v, ok && v >= least
+	}
+}
+
 // readInt reads an integer, which is a string in an answer: many languages lose digits of a JSON number.
 func readInt(raw []byte) (int64, bool) {
 	text, ok := readText(raw)
-	if !ok || !isDigits(strings.TrimPrefix(text, "-")) {
+	if !ok {
 		return 0, false
 	}
+	return parseInt(text)
+}
+
+// parseInt accepts only the one form that the server writes: no plus, and no zero in front.
+func parseInt(text string) (int64, bool) {
 	number, err := strconv.ParseInt(text, 10, 64)
-	return number, err == nil
+	return number, err == nil && strconv.FormatInt(number, 10) == text
 }
 
 // readID reads the id of a record.
 func readID(raw []byte) (int64, bool) {
 	id, ok := readInt(raw)
 	return id, ok && id > 0
+}
+
+// readNewID reads an id in inserted_ids. When the server repeats an answer, "0" stands for an id that it does not tell.
+func readNewID(isReplayed bool) func([]byte) (*int64, bool) {
+	return func(raw []byte) (*int64, bool) {
+		id, ok := readInt(raw)
+		if id == 0 {
+			return nil, ok && isReplayed
+		}
+		return &id, ok && id > 0
+	}
 }
 
 func readText(raw []byte) (string, bool) {

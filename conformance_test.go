@@ -497,6 +497,9 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 	if failed == nil {
 		return "the client has no error"
 	}
+	if failed.Status == 0 && failed.Kind == ErrRequest && c.Answer.Status == http.StatusBadRequest && c.Answer.Code == "" {
+		return "" // The client refused the request itself and sent nothing.
+	}
 	if failed.Status != c.Answer.Status || c.Answer.Code != "" && failed.Code != c.Answer.Code {
 		return fmt.Sprintf("the client has the status %d and the code %q", failed.Status, failed.Code)
 	}

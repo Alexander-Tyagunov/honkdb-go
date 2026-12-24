@@ -218,10 +218,13 @@ func readSaved(got answer, changes int) (*WriteResult, bool) {
 		Change: answer.Change, Triggers: answer.Triggers, RequestID: got.requestID(),
 		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete,
 	}
-	ids, hasIDs := list(answer.InsertedIDs, changes, readID)
+	isReplayed := isReplayed(got.header)
+	ids, hasIDs := list(answer.InsertedIDs, changes, readNewID(isReplayed))
 	records, hasTypes := newRecordReader(answer.Types)
 	hasDefaults := true
-	if answer.Defaults != nil {
+	if answer.Defaults != nil && isReplayed {
+		return nil, false
+	} else if answer.Defaults != nil {
 		saved.Defaults, hasDefaults = list(answer.Defaults, changes, records.defaults)
 	}
 	saved.InsertedIDs = ids

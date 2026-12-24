@@ -188,7 +188,7 @@ func TestServer_AllCalls(t *testing.T) {
 	}
 	saved, err := client.Write(ctx, []Change{Insert("products", record)}, &WriteOptions{Reason: "test"})
 	check(err)
-	if len(saved.InsertedIDs) != 1 || saved.InsertedIDs[0] != 1 || saved.Change == 0 {
+	if len(saved.InsertedIDs) != 1 || *saved.InsertedIDs[0] != 1 || saved.Change == 0 {
 		t.Fatalf("write: %v", saved)
 	}
 	result, err := client.Query(ctx, Query{

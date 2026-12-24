@@ -131,13 +131,22 @@ fmt.Println(len(saved.InsertedIDs))
 can be `nil`, because the server does not tell each token the next id. `Reason` is in the
 [history](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#history-and-undo), so that others see why.
 
-`Undo` takes back an earlier change. `Operation` sends each other operation of the
-[server](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#writes), such as `create_collection`.
+`saved.InsertedIDs` has a pointer to the id of each new record, in the order of the changes. The pointer is `nil` when
+the server does not tell the id. The server does this only when it repeats an earlier answer, and this client never asks
+for that.
+
+`Undo` takes back an earlier change. `Operation` sends each other operation of the server, such as `create_collection`.
+[Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#make-a-collection) shows the
+operations that change the schema, and
+[Writes](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#writes) the others.
 
 ### When the answer is lost
 
 After `ErrUnknownOutcome`, the changes can be saved or not. The client never sends a write again. Look for something
 that only this write has, such as the number of an order. Send the changes again only when it is not there.
+
+A server can close a connection that waits for the next call. The client sees this and opens a new one. When the server
+closes it at the same moment as the client sends a write, the result is `ErrUnknownOutcome` too.
 
 This error wraps no other one. So `errors.Is` with `context.DeadlineExceeded` is false, and a helper that repeats
 after a timeout does not repeat the write.
@@ -169,7 +178,7 @@ if err != nil {
 	log.Fatal(err)
 }
 file, err := db.DownloadFile(context.Background(),
-	lobsterdb.FilePlace{Collection: "documents", ID: saved.InsertedIDs[0], Field: "scan"})
+	lobsterdb.FilePlace{Collection: "documents", ID: *saved.InsertedIDs[0], Field: "scan"})
 if err != nil {
 	log.Fatal(err)
 }
@@ -262,6 +271,7 @@ slower.
 | Parameters of a query | 1,000 |
 | Values in the list of a parameter | 10,000 |
 | Lists and objects inside of each other, in a request | 64 levels |
+| Lists and objects inside of each other, in an answer | 131 levels |
 
 The client repeats a read at most two times: after a broken connection, and after the status 429 or 503 when the answer
 has the header `Retry-After`. It waits for the time in this header, at most 10 s, and never longer than the time of the

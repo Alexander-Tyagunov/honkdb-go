@@ -184,7 +184,9 @@ func (o WriteOptions) LogValue() slog.Value { return slog.StringValue(o.summary(
 
 // WriteResult is the answer to a write that is on the disk.
 type WriteResult struct {
-	InsertedIDs []int64
+	// InsertedIDs has one entry for each new record, in the order of the changes. An entry is nil when the server does
+	// not tell the id. This is only so in a repeated answer, and this client asks for none.
+	InsertedIDs []*int64
 	// Change is the number in the history. It is 0 when the database keeps none, when nothing changed,
 	// and for a token with a role of the database.
 	Change int64

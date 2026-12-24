@@ -273,6 +273,12 @@ func isFromAPI(header http.Header) bool {
 	return len(version) == 1 && version[0] == "1"
 }
 
+// isReplayed tells if the server repeats the answer to an earlier write with the same key.
+func isReplayed(header http.Header) bool {
+	value := header["Lobster-Replayed"]
+	return len(value) == 1 && value[0] == "yes"
+}
+
 // refused makes the error for a status other than 200.
 func refused(call call, response *http.Response, use *connUse) (answer, time.Duration, *Error) {
 	status := response.StatusCode

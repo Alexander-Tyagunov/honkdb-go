@@ -11,8 +11,9 @@ import (
 const (
 	// maxRequestDepth is the limit of the server.
 	maxRequestDepth = 64
-	// An answer has the values of a request inside its own lists and objects.
-	maxAnswerDepth = 128
+	// maxAnswerDepth is for a value of the type json in a history or a dry run. An import can save a value with more
+	// levels than a request: at most 127. The answer has 4 levels around it.
+	maxAnswerDepth = 127 + 4
 )
 
 func encodeChange(change Change) (map[string]any, error) {
@@ -24,8 +25,9 @@ func encodeChange(change Change) (map[string]any, error) {
 		if name == "op" {
 			return nil, refuse("a member cannot have the name op")
 		}
-		if id, ok := value.(int64); ok && (name == "id" || name == "change") && id <= 0 {
-			return nil, refuse("the number of a record or a change must be more than 0")
+		if (name == "id" || name == "change") && !isIDToSend(value) || name == "record" && !hasIDToSend(value) {
+			return nil, refuse("the number of a record or a change must be from 1 to 9223372036854775807, " +
+				"without a sign or a zero in front")
 		}
 		value, err := encodeValue(value, 0)
 		if err != nil {
@@ -35,6 +37,34 @@ func encodeChange(change Change) (map[string]any, error) {
 	}
 	encoded["op"] = change.op
 	return encoded, nil
+}
+
+// isIDToSend is for the number of a record or a change. A caller can give each value to [Operation].
+func isIDToSend(value any) bool {
+	text := ""
+	switch v := value.(type) {
+	case string:
+		text = v
+	case json.RawMessage:
+		text = string(v)
+		if quoted, ok := readText(v); ok {
+			text = quoted
+		}
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		text = fmt.Sprint(v)
+	}
+	id, ok := parseInt(text)
+	return ok && id > 0
+}
+
+// hasIDToSend is false for a record with a wrong id. Most new records have none.
+func hasIDToSend(record any) bool {
+	fields, _ := record.(map[string]any)
+	if own, ok := record.(Record); ok {
+		fields = own
+	}
+	id := fields["id"]
+	return id == nil || isIDToSend(id)
 }
 
 // encodeValue returns a value that the JSON library writes without a loss. An error has the name of the

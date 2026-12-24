@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// codeRepeatedName is the only code of an [Error] that comes from the client.
+// codeRepeatedName is a code of an [Error] that comes from the client. The other one is codeWrongCheck.
 const codeRepeatedName = "repeated_name"
 
 // maxNames is the most names in one object of an answer, because each one needs far more memory than its bytes.
@@ -31,34 +31,41 @@ const (
 
 // namesIn looks at the names in each object of valid JSON, with at most limit names in one of them. Two programs can
 // read a name that is there twice in different ways, so a check of one says nothing about the other one.
+//
+// It reads the text once. To read the content of each object again would take longer with each level.
 func namesIn(raw []byte, limit int) names {
-	found := areUnique
-	look := func(value []byte) bool {
-		found = namesIn(value, limit)
-		return found == areUnique
-	}
-	at := afterSpace(raw, 0)
-	if at == len(raw) {
-		return areUnique
-	}
-	switch raw[at] {
-	case '{':
-		seen := map[string]bool{}
-		members(raw, func(name string, value []byte) bool {
-			if seen[name] {
-				found = areRepeated
-				return false
+	// open has the names of each object around the place, and nil before the first one and for a list.
+	var open []map[string]bool
+	for at := 0; at < len(raw); {
+		switch raw[at] {
+		case '{', '[':
+			open = append(open, nil)
+		case '}', ']':
+			open = open[:len(open)-1]
+		case '"':
+			end := endOfText(raw, at)
+			next := afterSpace(raw, end)
+			// Only a name has a colon after it.
+			if next < len(raw) && raw[next] == ':' {
+				name, _ := readText(raw[at:end])
+				seen := open[len(open)-1]
+				if seen == nil {
+					seen = map[string]bool{}
+					open[len(open)-1] = seen
+				}
+				if seen[name] {
+					return areRepeated
+				}
+				if seen[name] = true; len(seen) > limit {
+					return areTooMany
+				}
 			}
-			if seen[name] = true; len(seen) > limit {
-				found = areTooMany
-				return false
-			}
-			return look(value)
-		})
-	case '[':
-		items(raw, look)
+			at = next
+			continue
+		}
+		at++
 	}
-	return found
+	return areUnique
 }
 
 func hasUniqueNames(raw []byte) bool { return namesIn(raw, maxNames) == areUnique }
