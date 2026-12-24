@@ -654,7 +654,7 @@ func BenchmarkQuery(b *testing.B) {
 		b.Fatal(err)
 	}
 	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(
-		func(w http.ResponseWriter, _ *http.Request) { answerJSON(w, string(answer)) })}
+		echo(func(w http.ResponseWriter, _ *http.Request) { answerJSON(w, string(answer)) }))}
 	go func() { _ = server.Serve(listener) }()
 	defer func() { _ = server.Close() }()
 	address := "http://" + listener.Addr().String()

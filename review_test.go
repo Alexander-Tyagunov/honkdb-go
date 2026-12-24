@@ -301,7 +301,7 @@ func TestSDK02_AddressOfLocalhost(t *testing.T) {
 							connections[i].Add(1)
 						}
 					},
-					Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					Handler: echo(func(w http.ResponseWriter, r *http.Request) {
 						if r.Host != test.header+":"+port {
 							t.Errorf("the header Host is %q", r.Host)
 						}

@@ -85,7 +85,7 @@ func TestSDK03_Certificates(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			requests := 0
-			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewUnstartedServer(echo(func(w http.ResponseWriter, _ *http.Request) {
 				requests++
 				answerText(w, "ok")
 			}))
@@ -133,7 +133,7 @@ func TestSDK01_NoPlainTextOnATLSClient(t *testing.T) {
 func TestSDK03_NameLocalhost(t *testing.T) {
 	trusted := newAuthority(t)
 	for name, isGood := range map[string]bool{"localhost": true, "a.localhost": false} {
-		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewUnstartedServer(echo(func(w http.ResponseWriter, r *http.Request) {
 			if !strings.HasPrefix(r.Host, "localhost:") {
 				t.Errorf("the header Host is %q", r.Host)
 			}

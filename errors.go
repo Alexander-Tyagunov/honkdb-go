@@ -51,8 +51,9 @@ type Error struct {
 	// Status is the HTTP status, or 0 without an answer.
 	Status int
 	// Code is the reason for programs, such as "not_unique". It is empty when the answer does not come
-	// from the API. The server can have codes that are not in its documentation yet. One code comes from the
-	// client: "repeated_name" is for an answer with an object that has a name twice.
+	// from the API. The server can have codes that are not in its documentation yet. Two codes come from the
+	// client: "repeated_name" is for an answer with an object that has a name twice, and "request_check_failed" for
+	// an answer that has no proof that it is for this request.
 	Code string
 	// RequestID finds the request in the log of the server. It can be empty.
 	RequestID string

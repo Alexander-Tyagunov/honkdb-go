@@ -45,7 +45,7 @@ func newClient(t *testing.T, address string, options ...Option) *Client {
 
 func serve(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	t.Helper()
-	server := httptest.NewServer(handler)
+	server := httptest.NewServer(echo(handler))
 	t.Cleanup(server.Close)
 	return server
 }
@@ -385,7 +385,7 @@ func sources(t *testing.T) []string {
 }
 
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
-	want := strings.Fields(`.gitignore LICENSE README.md address.go client.go conn.go contract_test.go decode.go encode.go errors.go example_test.go files.go go.mod held-tests.txt
+	want := strings.Fields(`.gitignore LICENSE README.md address.go check_test.go client.go conn.go contract_test.go decode.go encode.go errors.go example_test.go files.go go.mod held-tests.txt
 		http_test.go late_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go security_test.go server_test.go tls_test.go transport.go types.go values.go values_test.go`)
 	files := sources(t)
 	slices.Sort(files)

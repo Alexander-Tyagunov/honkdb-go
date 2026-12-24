@@ -44,24 +44,25 @@ func TestBLD03_VersionOfGo(t *testing.T) {
 }
 
 // answerWith is an answer to a query or a write. The column of a result tells which request it is for.
-func answerWith(id, column string, isWrite bool) string {
+func answerWith(check, column string, isWrite bool) string {
 	text := `{"columns":["` + column + `"],"types":["int"],"rows":[],"stats":{"rows":0,"truncated":false}}`
 	if isWrite {
 		text = `{"committed":true,"inserted_ids":["1"]}`
 	}
 	head := jsonHead
-	if id != "" {
-		head += "Lobster-Request-Id: " + id + "\r\n"
+	if check != "" {
+		head += checkHeader + ": " + check + "\r\n"
 	}
 	return fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s", head, len(text), text)
 }
 
 // lateServer sends an answer that no request asked for, in a way that when names.
-func lateServer(when, lateID string, count *atomic.Int32) http.HandlerFunc {
+func lateServer(when, lateCheck string, count *atomic.Int32) http.HandlerFunc {
 	var first sync.Map
 	return func(w http.ResponseWriter, r *http.Request) {
 		text, _ := io.ReadAll(r.Body)
-		isWrite := r.URL.Path == "/v1/write"
+		isWrite, check := r.URL.Path == "/v1/write", r.Header.Get(checkHeader)
+		earlier := check
 		c, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			return
@@ -72,12 +73,13 @@ func lateServer(when, lateID string, count *atomic.Int32) http.HandlerFunc {
 			count.Add(1)
 			isFirst := strings.Contains(string(text), "first")
 			_, isLateHere := first.Load(c)
-			late := answerWith(lateID, markValue, isWrite)
-			good := answerWith("", "second", isWrite)
+			wrong := map[string]string{"earlier": earlier, "other": otherCheck(check), "no": ""}[lateCheck]
+			late := answerWith(wrong, markValue, isWrite)
+			good := answerWith(check, "second", isWrite)
 			switch {
 			case isFirst:
 				first.Store(c, true)
-				good = answerWith(markID, "first", false)
+				good = answerWith(check, "first", false)
 				if when == "one piece" {
 					good += late
 				}
@@ -85,9 +87,12 @@ func lateServer(when, lateID string, count *atomic.Int32) http.HandlerFunc {
 				good = late + good
 			case isLateHere && when == "joined refusal":
 				const refusal = `{"error":{"code":"not_unique","message":"x"}}`
-				good = fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s%s",
-					strings.Replace(jsonHead, "200 OK", "409 Conflict", 1), len(refusal), refusal, good)
-			case isLateHere && when == "same ID":
+				head := strings.Replace(jsonHead, "200 OK", "409 Conflict", 1)
+				if wrong != "" {
+					head += checkHeader + ": " + wrong + "\r\n"
+				}
+				good = fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s%s", head, len(refusal), refusal, good)
+			case isLateHere && when == "in two pieces":
 				_, _ = io.WriteString(c, late)
 				time.Sleep(20 * time.Millisecond)
 			}
@@ -100,14 +105,14 @@ func lateServer(when, lateID string, count *atomic.Int32) http.HandlerFunc {
 			if err != nil {
 				return
 			}
-			text, isWrite = next.body, next.path == "/v1/write"
+			text, isWrite, earlier, check = next.body, next.path == "/v1/write", check, next.check
 		}
 	}
 }
 
 type rawRequest struct {
-	path string
-	body []byte
+	path, check string
+	body        []byte
 }
 
 // readRequest reads a request without a buffer that could keep bytes of the next one.
@@ -120,35 +125,27 @@ func readRequest(c net.Conn) (rawRequest, error) {
 		}
 		head = append(head, one[0])
 	}
-	length := 0
+	length, check := 0, ""
 	for _, line := range strings.Split(string(head), "\r\n") {
 		if name, value, _ := strings.Cut(line, ": "); strings.EqualFold(name, "Content-Length") {
 			_, _ = fmt.Sscan(value, &length)
+		} else if strings.EqualFold(name, checkHeader) {
+			check = value
 		}
 	}
 	body := make([]byte, length)
 	_, err := io.ReadFull(c, body)
-	return rawRequest{strings.Fields(string(head))[1], body}, err
+	return rawRequest{strings.Fields(string(head))[1], check, body}, err
 }
 
 func TestSDK13_UnrequestedAnswers(t *testing.T) {
-	other := strings.Repeat("f", 32)
-	const refusal = "joined refusal"
 	for _, isTLS := range []bool{false, true} {
-		for _, when := range []string{"one piece", "delayed", "joined", refusal, "same ID"} {
-			ids := []string{markID, other, ""}
-			if when == "same ID" {
-				ids = ids[:1]
-			}
-			for _, id := range ids {
+		for _, when := range []string{"one piece", "delayed", "joined", "joined refusal", "in two pieces"} {
+			for _, check := range []string{"earlier", "other", "no"} {
 				for _, isWrite := range []bool{false, true} {
 					for _, isNew := range []bool{false, true} {
-						lateID := id
-						if isNew {
-							lateID = other
-						}
-						name := fmt.Sprintf("TLS %t, %s, ID %.1s, write %t, new %t", isTLS, when, lateID, isWrite, isNew)
-						t.Run(name, func(t *testing.T) { checkLate(t, isTLS, when, lateID, isWrite, isNew) })
+						name := fmt.Sprintf("TLS %t, %s, %s value, write %t, new %t", isTLS, when, check, isWrite, isNew)
+						t.Run(name, func(t *testing.T) { checkLate(t, isTLS, when, check, isWrite, isNew) })
 					}
 				}
 			}
@@ -211,7 +208,7 @@ func TestSDK10_CheckOfTheLog(t *testing.T) {
 // TestSDK13_FormsOfAnAnswer has each way in which net/http reads a body.
 func TestSDK13_FormsOfAnAnswer(t *testing.T) {
 	var opened atomic.Int32
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewUnstartedServer(echo(func(w http.ResponseWriter, r *http.Request) {
 		text, _ := io.ReadAll(r.Body)
 		column := strings.Repeat(`a\n`, strings.Count(string(text), "x"))
 		w.Header().Set("Lobster-Api-Version", "1")
@@ -336,10 +333,10 @@ func TestSDK13_TwoRecordsOfTLS(t *testing.T) {
 	}
 }
 
-func checkLate(t *testing.T, isTLS bool, when, id string, isWrite, isNew bool) {
+func checkLate(t *testing.T, isTLS bool, when, check string, isWrite, isNew bool) {
 	caught := catchLog(t)
 	var count atomic.Int32
-	server := httptest.NewUnstartedServer(lateServer(when, id, &count))
+	server := httptest.NewUnstartedServer(lateServer(when, check, &count))
 	var options []Option
 	if isTLS {
 		server.StartTLS()
@@ -368,7 +365,7 @@ func checkLate(t *testing.T, isTLS bool, when, id string, isWrite, isNew bool) {
 		}
 		time.Sleep(pause)
 		count.Store(0)
-		isInTheCall := !isNew && slices.Contains([]string{"joined", "joined refusal", "same ID"}, when)
+		isInTheCall := !isNew && slices.Contains([]string{"joined", "joined refusal", "in two pieces"}, when)
 		if isWrite {
 			_, err := client.Write(t.Context(), insertMark(), nil)
 			if isInTheCall {
@@ -382,13 +379,7 @@ func checkLate(t *testing.T, isTLS bool, when, id string, isWrite, isNew bool) {
 			continue
 		}
 		result, err := client.Query(t.Context(), Query{Text: "second"})
-		if isInTheCall && when == "joined refusal" {
-			// It is an error either way, and the code of the wrong answer must not be in it.
-			var failed *Error
-			if !errors.As(err, &failed) || failed.Code != "" {
-				t.Errorf("got %v", err)
-			}
-		} else if err != nil || !slices.Equal(result.Columns, []string{"second"}) {
+		if err != nil || !slices.Equal(result.Columns, []string{"second"}) {
 			t.Errorf("got %v, %v", result, err)
 		}
 	}

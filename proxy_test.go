@@ -45,10 +45,10 @@ func TestSDK05_NoProxyFromEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 		server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(
-			func(w http.ResponseWriter, _ *http.Request) {
+			echo(func(w http.ResponseWriter, _ *http.Request) {
 				answered.Add(1)
 				answerText(w, "ok")
-			})}
+			}))}
 		go func() { _ = server.Serve(listener) }()
 		defer func() { _ = server.Close() }()
 		targets = append(targets, "http://"+listener.Addr().String())

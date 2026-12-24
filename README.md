@@ -201,9 +201,12 @@ don't leave a client running while the server is stopped.
 A `Client` is safe for many goroutines and has at most 64 connections. Make one, and call `Close` at the end. The
 context of a call stops it, also while it waits for the server.
 
-If a faulty server or proxy sends an answer that no request asked for, a reused connection can mix up answers. For a
-client shared by several users behind a proxy, turn on a new connection for every request. The option is
-`WithReuseConnections(false)`.
+Each request has a new random value in the header `Lobster-Request-Check`, and the server sends it back. The client
+refuses an answer without this value, because it can belong to another request. The error has the code
+`request_check_failed`. An older server does not send the value, so the client does not work with it. The value does not
+show who the server is. The certificate of `https` does that.
+
+The client uses a connection again. With `WithReuseConnections(false)`, each request gets a new one, which is slower.
 
 The client ignores the variables for a proxy, such as `HTTPS_PROXY`, and has no option for one.
 

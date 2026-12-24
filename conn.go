@@ -2,9 +2,13 @@ package lobsterdb
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"net/http/httptrace"
 	"sync"
 	"time"
@@ -38,7 +42,6 @@ type quietConn struct {
 	// unread is the part of buffer that net/http did not get yet.
 	unread []byte
 	buffer [4096]byte
-	lastID string
 }
 
 type dialFunc func(ctx context.Context, network, address string) (net.Conn, error)
@@ -175,15 +178,6 @@ func (c *quietConn) hasUnread() bool {
 	return len(c.unread) > 0
 }
 
-// isRepeated tells if the last answer had the same ID, and keeps this one.
-func (c *quietConn) isRepeated(id string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	last := c.lastID
-	c.lastID = id
-	return id != "" && id == last
-}
-
 // connUse is the use of a connection for one request.
 type connUse struct {
 	mu       sync.Mutex
@@ -222,12 +216,28 @@ func (u *connUse) wasSent() bool {
 	return u.isSent
 }
 
-// isFor returns false when the head of an answer belongs to an earlier request. Each check that needs only
-// the head has its place here.
-func (u *connUse) isFor(id string) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.conn == nil || !u.conn.isRepeated(id)
+const (
+	// checkHeader has a random value in each request, and the server sends it back. So an answer to another request,
+	// from a server or a proxy with a defect, is found. It does not show who the server is: TLS does that.
+	checkHeader    = "Lobster-Request-Check"
+	codeWrongCheck = "request_check_failed"
+	// minServer is the first version of the server that sends the value back.
+	// BEFORE THE FIRST PUSH: put the version here.
+	minServer = "VERSION"
+)
+
+func newCheck() (string, error) {
+	var value [16]byte
+	if _, err := io.ReadFull(rand.Reader, value[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value[:]), nil
+}
+
+// isFor tells if the head of an answer has the value of this request, exactly one time.
+func isFor(header http.Header, check string) bool {
+	values := header[checkHeader]
+	return len(values) == 1 && values[0] == check
 }
 
 // isAlone returns false when more bytes came with the answer. Then it is not clear which answer is the right

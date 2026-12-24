@@ -29,6 +29,9 @@ const (
 	// The server asks for 5 s. A wrong value must not hold the caller for long.
 	maxRetryAfter = 10 * time.Second
 	firstDelay    = 200 * time.Millisecond
+	// onNewConnection is a time before the next try: the client can try one time more, but not on a connection that
+	// had another request.
+	onNewConnection time.Duration = -2
 )
 
 type transport struct {
@@ -37,12 +40,14 @@ type transport struct {
 	authorize func(http.Header)
 	set       settings
 	http      *http.Transport
+	// fresh opens a connection for each request.
+	fresh *http.Transport
 }
 
 func newTransport(scheme, host, token string, set settings) *transport {
 	dial := newDialer(set.connect, scheme == "http")
 	config := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: set.roots}
-	return &transport{
+	t := &transport{
 		scheme:    scheme,
 		host:      host,
 		authorize: func(h http.Header) { h.Set("Authorization", "Bearer "+token) },
@@ -62,6 +67,9 @@ func newTransport(scheme, host, token string, set settings) *transport {
 			MaxResponseHeaderBytes: maxHead,
 		},
 	}
+	t.fresh = t.http.Clone()
+	t.fresh.DisableKeepAlives = true
+	return t
 }
 
 // call is one request, and what the client can do when it fails.
@@ -113,6 +121,7 @@ func (t *transport) do(caller context.Context, call call) (answer, error) {
 	ctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
 	defer context.AfterFunc(caller, func() { stop(caller.Err()) })()
+	library := t.http
 	for attempt := 1; ; attempt++ {
 		// The library can take a free connection and send before it looks at the context.
 		if caller.Err() != nil {
@@ -123,9 +132,12 @@ func (t *transport) do(caller context.Context, call call) (answer, error) {
 			}
 			return answer{}, failed
 		}
-		got, again, failed := t.once(ctx, call)
+		got, again, failed := t.once(ctx, call, library)
 		if failed == nil {
 			return got, nil
+		}
+		if again == onNewConnection && library != t.fresh {
+			library, again = t.fresh, 0
 		}
 		if !call.canRepeat || again < 0 || attempt == maxAttempts {
 			return answer{}, failed
@@ -145,7 +157,13 @@ func (t *transport) do(caller context.Context, call call) (answer, error) {
 
 // once sends a call one time. again is the least time before the next try, or negative when another
 // try cannot help.
-func (t *transport) once(ctx context.Context, call call) (_ answer, again time.Duration, _ *Error) {
+func (t *transport) once(ctx context.Context, call call, library *http.Transport) (
+	_ answer, again time.Duration, _ *Error,
+) {
+	check, err := newCheck()
+	if err != nil {
+		return answer{}, -1, notSent(refuseConfig("the random source of this computer failed"))
+	}
 	use := &connUse{}
 	ctx = httptrace.WithClientTrace(ctx, use.trace())
 	// fail makes clear that a write that was sent can be saved.
@@ -172,6 +190,7 @@ func (t *transport) once(ctx context.Context, call call) (_ answer, again time.D
 		return answer{}, -1, refuse("the request is not valid")
 	}
 	request.Header.Set("User-Agent", "lobsterdb-go")
+	request.Header.Set(checkHeader, check)
 	request.Header.Set("Accept", call.want)
 	if call.sends != "" {
 		request.Header.Set("Content-Type", call.sends)
@@ -183,13 +202,19 @@ func (t *transport) once(ctx context.Context, call call) (_ answer, again time.D
 		t.authorize(request.Header)
 	}
 	// Not http.Client: it follows redirects, and its errors have the address with its query.
-	response, err := t.http.RoundTrip(request)
+	response, err := library.RoundTrip(request)
 	if err != nil {
 		return fail(lost(ctx, call.op, err))
 	}
 	defer func() { _ = response.Body.Close() }()
-	if !use.isFor(requestID(response.Header)) {
-		return late()
+	// This comes before each other look at the answer, also at its status.
+	if !isFor(response.Header, check) {
+		use.close()
+		t.http.CloseIdleConnections()
+		failed := protocolError(call.op, "the answer has no proof that it is for this request. "+
+			"This needs a server of version "+minServer+" or later")
+		failed.Code = codeWrongCheck
+		return fail(onNewConnection, failed)
 	}
 	if response.StatusCode != http.StatusOK {
 		return refused(call, response, use)

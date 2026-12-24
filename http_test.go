@@ -43,7 +43,8 @@ func rawServer(t *testing.T, answer func(net.Conn, *http.Request) bool) string {
 					if err != nil {
 						return
 					}
-					if _, err := io.Copy(io.Discard, request.Body); err != nil || !answer(connection, request) {
+					if _, err := io.Copy(io.Discard, request.Body); err != nil ||
+						!answer(echoConn{connection, request.Header.Get(checkHeader)}, request) {
 						return
 					}
 				}
