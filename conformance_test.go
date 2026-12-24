@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -242,7 +243,18 @@ func fits(want, got any, isPart bool) bool {
 		items, ok := got.([]any)
 		return ok && slices.EqualFunc(want, items, func(a, b any) bool { return fits(a, b, isPart) })
 	}
+	if want, ok := want.(json.Number); ok {
+		number, isNumber := got.(json.Number)
+		return isNumber && isSameNumber(want.String(), number.String())
+	}
 	return reflect.DeepEqual(want, got)
+}
+
+// isSameNumber compares all digits. The server writes 1.7e308 without an exponent.
+func isSameNumber(a, b string) bool {
+	first, isFirst := new(big.Rat).SetString(a)
+	second, isSecond := new(big.Rat).SetString(b)
+	return isFirst && isSecond && first.Cmp(second) == 0
 }
 
 func hasPath(value any, path string) bool {
@@ -401,10 +413,16 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		}
 		params, _ := body["params"].(map[string]any)
 		for _, value := range params {
-			switch value.(type) {
-			case map[string]any, float64:
-				// The client writes the type of a value itself, also for each float64.
-				return 0, nil, false
+			// The client writes the type of a value itself, also for each float64.
+			items, isList := value.([]any)
+			if !isList {
+				items = []any{value}
+			}
+			for _, item := range items {
+				switch item.(type) {
+				case map[string]any, float64:
+					return 0, nil, false
+				}
 			}
 		}
 		most, _ := body["max_rows"].(int64)
@@ -436,7 +454,10 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 			return 0, nil, false
 		}
 		collection, _ := body["collection"].(string)
-		text, _ := body["id"].(string)
+		text, hasID := body["id"].(string)
+		if hasID && !isRecordID(text) {
+			return 0, nil, false // The client has a number here, which has no other text.
+		}
 		id, _ := strconv.ParseInt(text, 10, 64)
 		_, err = client.History(ctx, HistoryRequest{Collection: collection, ID: id, Limit: int(number)})
 		return 0, err, true
@@ -449,7 +470,7 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		query := address.Query()
 		id, _ := strconv.ParseInt(query.Get("id"), 10, 64)
 		place := FilePlace{query.Get("collection"), id, query.Get("field")}
-		if len(query) != 3 || len(query["id"]) != 1 {
+		if len(query) != 3 || len(query["id"]) != 1 || !isRecordID(query.Get("id")) {
 			return 0, nil, false
 		}
 		if c.Method == "GET" {
@@ -477,6 +498,34 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 	return 0, nil, false
 }
 
+func isRecordID(text string) bool {
+	id, err := strconv.ParseInt(text, 10, 64)
+	return err == nil && id > 0 && strconv.FormatInt(id, 10) == text
+}
+
+// hasWrongID tells if a write has an id that no record can have. The client refuses it, and the server has several answers.
+func (c conformanceCase) hasWrongID() bool {
+	var body struct {
+		Changes []struct {
+			ID     any
+			Record struct{ ID any }
+		}
+	}
+	reader := json.NewDecoder(bytes.NewReader(c.JSON))
+	reader.UseNumber()
+	if reader.Decode(&body) != nil {
+		return false
+	}
+	for _, change := range body.Changes {
+		for _, id := range []any{change.ID, change.Record.ID} {
+			if id != nil && !isRecordID(fmt.Sprint(id)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // clientProblem compares the result of the client with the answer that the case wants.
 func (c conformanceCase) clientProblem(rows int, err error) string {
 	var failed *Error
@@ -497,7 +546,8 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 	if failed == nil {
 		return "the client has no error"
 	}
-	if failed.Status == 0 && failed.Kind == ErrRequest && c.Answer.Status == http.StatusBadRequest && c.Answer.Code == "" {
+	isRefusal := c.Answer.Status == http.StatusBadRequest && c.Answer.Code == "" || c.hasWrongID()
+	if failed.Status == 0 && failed.Kind == ErrRequest && isRefusal {
 		return "" // The client refused the request itself and sent nothing.
 	}
 	if failed.Status != c.Answer.Status || c.Answer.Code != "" && failed.Code != c.Answer.Code {

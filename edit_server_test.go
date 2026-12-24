@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -119,6 +120,20 @@ func TestServer_EditInARace(t *testing.T) {
 	}
 }
 
+// ask sends a request to the server, and returns the answer with its body.
+func (s *realServer) ask(r *http.Request) (*http.Response, []byte, error) {
+	body, _ := io.ReadAll(r.Body)
+	request, _ := http.NewRequest(r.Method, "http://"+s.address+r.URL.Path, bytes.NewReader(body))
+	request.Header = r.Header.Clone()
+	response, err := http.DefaultTransport.RoundTrip(request)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	answer, err := io.ReadAll(response.Body)
+	return response, answer, err
+}
+
 // A proxy passes each write on, and loses some of the answers. Then the total is not less than the sure edits, and
 // not more than the sure and the unclear ones.
 func TestServer_EditWithLostAnswers(t *testing.T) {
@@ -129,15 +144,10 @@ func TestServer_EditWithLostAnswers(t *testing.T) {
 	mustWrite(t, direct, collection("counters", "n", "int"), Insert("counters", Record{"n": 0}))
 	var writes atomic.Int32
 	proxy := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		request, _ := http.NewRequest(r.Method, "http://"+server.address+r.URL.Path, bytes.NewReader(body))
-		request.Header = r.Header.Clone()
-		response, err := http.DefaultTransport.RoundTrip(request)
+		response, answer, err := server.ask(r)
 		if err != nil {
 			panic(http.ErrAbortHandler)
 		}
-		defer response.Body.Close()
-		answer, _ := io.ReadAll(response.Body)
 		if r.URL.Path == "/v1/write" && writes.Add(1)%4 == 0 {
 			panic(http.ErrAbortHandler)
 		}
@@ -185,8 +195,14 @@ func TestServer_EditExactValues(t *testing.T) {
 		return value
 	}
 	records := []Record{{"n": 0}}
-	// Larger floats, and random ones of all sizes, follow with a later version of the server.
-	for _, f := range []float64{0, 0.1, 0.1 + 0.2, 1e21, 1e-7, 5e-324, 1e308, -1.5, 123456789012345680} {
+	for _, f := range []float64{
+		0, math.Copysign(0, -1), 0.1, 0.1 + 0.2, 1e21, 1e-7, 1e308, -1.5, 123456789012345680, 9007199254740993,
+		0.9452706955539223, 0.19688968915087834, 1.7e308, math.MaxFloat64, -math.MaxFloat64,
+		math.SmallestNonzeroFloat64, 2.2250738585072014e-308, 2.225073858507201e-308,
+		// An earlier server changed the last digit of these.
+		-1.275675301505122e+203, 6.357092755222453e+265, -3.624293268689899e+41, 6.204982911627782e+40,
+		-7.482199990601611e+257, 2.0360972453020873e+228,
+	} {
 		records = append(records, Record{"n": 0, "f": f})
 	}
 	for _, d := range []string{"0", "-0.000000001", "99999999999999999999999999999.999999999", "24.50"} {
@@ -208,6 +224,15 @@ func TestServer_EditExactValues(t *testing.T) {
 	fields := []string{"n", "i", "f", "d", "m", "b", "s", "day", "at", "meet", "who"}
 	for i, record := range records {
 		id := *mustWrite(t, client, Insert("all", record)).InsertedIDs[0]
+		if f, ok := record["f"].(float64); ok {
+			got, err := client.Query(t.Context(), Query{Text: "all | where id = $id | select f", Params: map[string]any{"id": id}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved := got.Rows[0][0].(float64); math.Float64bits(saved) != math.Float64bits(f) {
+				t.Errorf("%v came back as %v", f, saved)
+			}
+		}
 		runs := 0
 		_, err := client.Edit(t.Context(), "all", id, fields, func(ctx context.Context, r *RecordView) (Record, error) {
 			runs++

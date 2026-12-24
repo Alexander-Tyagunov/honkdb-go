@@ -4,7 +4,7 @@ The client talks to `lobster serve`. It uses only the standard library of Go.
 
 **There is no release yet.** The names can change until then. The client needs a server that has version 1 of the
 [API](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/api/README.md).
-An answer of an older server is an error. The versions in the tests are in [COMPATIBILITY.md](../COMPATIBILITY.md).
+Use LobsterDB 0.2.0 or later. The versions in the tests are in [COMPATIBILITY.md](../COMPATIBILITY.md).
 
 ## Go version
 
@@ -90,6 +90,9 @@ For `in $name`, give a `[]any`, a `[]string` or a `[]int64`.
 A `json` value is the text that the database has. An object in it can have a name two times, and the client does not
 change this. Many programs, also `encoding/json`, then use only the last value.
 
+In a `json` value that you save, the server keeps whole numbers from -2^63 to 2^64 - 1. It rounds each other number to a
+`float` of 64 bits. Send a number that must keep all its digits as a string.
+
 ## Change a record
 
 Two programs can read the same record, calculate and write. Then the later write replaces the earlier one, and a change
@@ -157,9 +160,8 @@ The list cannot have:
 Names keep upper and lower case, so `total` and `Total` are two fields. The name of a collection cannot be `select` or
 `from`.
 
-`Edit` is for a server that reads each `float` exactly. The server in [COMPATIBILITY.md](../COMPATIBILITY.md) does not do
-this for very large and very small ones yet. With such a value in the list, `Edit` saves nothing and returns
-`ErrRecordChanged` or `ErrRequest`.
+Use `Edit` with a `float` field only on LobsterDB 0.2.0 or later. LobsterDB 0.1.0 does not read each `float` exactly.
+Then `Edit` can save nothing and return `ErrRecordChanged` or `ErrRequest`, also when nobody changed the record.
 
 ### Expect old values yourself
 
@@ -335,8 +337,8 @@ A log with `fmt` or `log/slog` shows only a summary of a query, a record or a re
 
 Each request has a new random value in the header `Lobster-Request-Check`, and the server sends it back. The client
 refuses an answer without this value, because it can belong to another request. It repeats a read one time on a new
-connection. An older server does not send the value, so the client does not work with it. The value does not show who
-the server is. The certificate of `https` does that.
+connection. LobsterDB 0.2.0 and later versions send the value. The client does not work with a server that does not. The
+value does not show who the server is. The certificate of `https` does that.
 
 The client uses a connection again. With `WithReuseConnections(false)`, each request gets a new connection. This is
 slower.

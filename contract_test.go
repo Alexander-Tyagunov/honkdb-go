@@ -31,7 +31,7 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 		{404, both, "record_not_found", ErrRequest, ErrRequest},
 		{408, both, "request_timeout", ErrTimeout, ErrTimeout},
 		{409, both, "not_unique", ErrRequest, ErrRequest},
-		{409, both, "in_progress", ErrUnknownOutcome, ErrRequest},
+		{409, both, "key_reused", ErrRequest, ErrRequest},
 		{409, both, "a_new_code", ErrRequest, ErrRequest},
 		{413, both, "request_too_large", ErrRequest, ErrRequest},
 		{421, both, "wrong_host", ErrRequest, ErrRequest},
