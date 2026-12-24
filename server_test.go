@@ -580,7 +580,8 @@ func runExamples(t *testing.T, address, token, rows string) string {
 			t.Fatal(err)
 		}
 	}
-	ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+	// With an empty cache on a busy computer, the compiler needs more than a minute.
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer stop()
 	build := exec.CommandContext(ctx, goProgram, "build", "-o", "example", ".")
 	build.Dir, build.Env = folder, goEnvironment(folder)
