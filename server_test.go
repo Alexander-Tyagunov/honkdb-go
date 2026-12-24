@@ -53,39 +53,43 @@ func startServerAfter(t *testing.T, prepare func(*realServer), args ...string) *
 	folder := t.TempDir()
 	server := &realServer{database: filepath.Join(folder, "test.lobster"), bin: bin, log: &bytes.Buffer{}, isTLS: len(args) > 0}
 	prepare(server)
+	server.start(t, append([]string{"--backup-dir", folder}, args...)...)
+	return server
+}
+
+func (s *realServer) start(t *testing.T, args ...string) {
+	t.Helper()
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	server.address = free.Addr().String()
+	s.address = free.Addr().String()
 	_ = free.Close()
-	args = append([]string{"serve", server.database, "--listen", server.address, "--backup-dir", folder}, args...)
-	process := exec.Command(bin, args...)
-	process.Stdout, process.Stderr = server.log, server.log
+	process := exec.Command(s.bin, append([]string{"serve", s.database, "--listen", s.address}, args...)...)
+	process.Stdout, process.Stderr = s.log, s.log
 	process.Env = []string{}
 	if err := process.Start(); err != nil {
 		t.Fatal(err)
 	}
 	stopped := false
-	server.stop = func() {
+	s.stop = func() {
 		if !stopped {
 			stopped = true
 			_ = process.Process.Signal(os.Interrupt)
 			_ = process.Wait()
 		}
 	}
-	t.Cleanup(server.stop)
+	t.Cleanup(s.stop)
 	for range 200 {
-		connection, err := net.Dial("tcp", server.address)
+		connection, err := net.Dial("tcp", s.address)
 		if err == nil {
 			_ = connection.Close()
-			server.needContract(t)
-			return server
+			s.needContract(t)
+			return
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
 	t.Fatal("the server did not start")
-	return nil
 }
 
 // needContract skips the test for a server from before the API contract.
@@ -118,7 +122,12 @@ func (s *realServer) run(t *testing.T, args ...string) string {
 
 func (s *realServer) token(t *testing.T, role string) string {
 	t.Helper()
-	for _, word := range strings.Fields(s.run(t, "token", "add", s.database, role, "--role", role)) {
+	return s.tokenFor(t, role, role)
+}
+
+func (s *realServer) tokenFor(t *testing.T, name, role string) string {
+	t.Helper()
+	for _, word := range strings.Fields(s.run(t, "token", "add", s.database, name, "--role", role)) {
 		if strings.HasPrefix(word, "lob"+"_") {
 			return word
 		}
@@ -622,8 +631,9 @@ func skipHeld(t *testing.T) {
 	}
 }
 
-func TestReadme(t *testing.T) {
-	readme, err := os.ReadFile("README.md")
+// The guide shows the examples that TestServer_Examples runs. This compares the text and runs nothing from the guide.
+func TestGuideQuotesTheExamples(t *testing.T) {
+	guide, err := os.ReadFile("docs/guide.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,7 +641,7 @@ func TestReadme(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks := strings.Split(string(readme), "```go\n")[1:]
+	blocks := strings.Split(string(guide), "```go\n")[1:]
 	for _, block := range blocks {
 		block, _, _ = strings.Cut(block, "```")
 		block = "\t" + strings.ReplaceAll(strings.TrimSuffix(block, "\n"), "\n", "\n\t")
@@ -640,7 +650,7 @@ func TestReadme(t *testing.T) {
 		}
 	}
 	if len(blocks) != 3 {
-		t.Errorf("the README has %d examples", len(blocks))
+		t.Errorf("the guide has %d examples", len(blocks))
 	}
 }
 

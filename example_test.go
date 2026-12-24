@@ -10,7 +10,7 @@ import (
 	lobsterdb "github.com/Alexander-Tyagunov/lobsterdb-go"
 )
 
-// TestExamples and TestServer_Examples run each example. TestReadme compares the README with their text.
+// TestExamples and TestServer_Examples run each example. TestGuideQuotesTheExamples compares the guide with their text.
 
 func Example() {
 	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))

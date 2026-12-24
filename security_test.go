@@ -385,9 +385,12 @@ func sources(t *testing.T) []string {
 }
 
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
-	want := strings.Fields(`.gitignore LICENSE README.md address.go check_test.go client.go conn.go contract_test.go decode.go encode.go errors.go example_test.go files.go go.mod held-tests.txt
-		http_test.go late_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go security_test.go server_test.go tls_test.go transport.go types.go values.go values_test.go`)
-	files := sources(t)
+	want := strings.Fields(`.gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md LICENSE README.md SECURITY.md address.go
+		check_test.go client.go conformance_test.go conn.go contract_test.go decode.go docs/guide.md encode.go errors.go example_test.go files.go go.mod
+		held-tests.txt http_test.go late_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go
+		scripts/check.sh security_test.go server_test.go tls_test.go transport.go types.go values.go values_test.go`)
+	// TestConformanceFiles looks at these: they are a copy, and their tokens are not real.
+	files := slices.DeleteFunc(sources(t), func(name string) bool { return strings.HasPrefix(name, "conformance/") })
 	slices.Sort(files)
 	if !slices.Equal(files, want) {
 		t.Errorf("the files changed: %v", files)
