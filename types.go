@@ -176,7 +176,8 @@ func (c Change) Expect(values Record) Change {
 func Undo(change int64) Change { return Change{"undo", map[string]any{"change": change}} }
 
 // Operation is any other operation of the server, such as "create_collection", with its members. A
-// member can have the values of a [Record], and also a []any or a map[string]any.
+// member can have the values of a [Record], and also a []any or a map[string]any. When args has expected, it needs at
+// least one value, as in [Change.Expect].
 func Operation(op string, args map[string]any) Change { return Change{op, args} }
 
 // WriteOptions are the optional parts of a write.

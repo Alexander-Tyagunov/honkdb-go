@@ -7,6 +7,7 @@ The first version of the client, for LobsterDB 0.2.0 or later and version 1 of i
 - Queries with parameters, writes, a test run of a write, the history, files, a backup and the description of the
   database.
 - `Edit` and `Expect`: a change that does not replace what another client wrote in the meantime.
+  An `expected` without a value is an error, also in an `Operation`.
 - Connections with `https`, and with `http` only on the same computer.
 - An error for each result that is not clear, and no repeated write.
 - `InsertedIDs` of a write has pointers. An entry is `nil` when a repeated answer does not tell the id.

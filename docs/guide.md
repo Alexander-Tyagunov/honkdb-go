@@ -175,6 +175,9 @@ When one of them is different now, `Write` saves nothing of the call, and the er
 is the number of the change. The client does not repeat the write. Read the record again before you decide. `nil` is for
 a field without a value.
 
+The client refuses `Expect` without a value, and an `Operation` whose `expected` is `nil`, `null` or empty. It sends
+nothing, and the error is `ErrRequest`. To write without a comparison, leave `expected` out.
+
 Without `Edit` or `Expect`, the later write replaces the fields that it has.
 
 ## Write
