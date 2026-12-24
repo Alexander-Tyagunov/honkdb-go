@@ -264,12 +264,19 @@ func (s State) LogValue() slog.Value { return slog.StringValue(s.summary()) }
 
 // RecordChange is a record before and after a change.
 type RecordChange struct {
-	Collection    string
-	ID            int64
+	Collection string
+	// ID is nil only for a new record in a dry run, when the token has a role of the database. The server does not tell
+	// such a client which id would be the next.
+	ID            *int64
 	Before, After State
 }
 
-func (r RecordChange) summary() string { return fmt.Sprintf("RecordChange(%d)", r.ID) }
+func (r RecordChange) summary() string {
+	if r.ID == nil {
+		return "RecordChange(new)"
+	}
+	return fmt.Sprintf("RecordChange(%d)", *r.ID)
+}
 
 // Format hides the values.
 func (r RecordChange) Format(f fmt.State, _ rune) { hidden(f, r.summary()) }

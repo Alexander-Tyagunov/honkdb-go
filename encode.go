@@ -80,7 +80,7 @@ func encodeValue(value any, depth int) (any, error) {
 		if !isShallow(v, maxRequestDepth) || !json.Valid(v) {
 			return nil, refuse("a json.RawMessage is not valid JSON, or it has too many levels")
 		}
-		if !hasUniqueNames(v) {
+		if !hasUniqueNamesToSend(v) {
 			return nil, refuse("an object in a json.RawMessage has a name twice")
 		}
 		return v, nil
@@ -163,22 +163,4 @@ func isShallow(data []byte, maxDepth int) bool {
 		}
 	}
 	return true
-}
-
-// hasUniqueNames is for valid JSON. Two programs can read a name that is there twice in different ways, so
-// a check of one says nothing about what the other one saves.
-func hasUniqueNames(raw []byte) bool {
-	switch raw[afterSpace(raw, 0)] {
-	case '{':
-		seen := map[string]bool{}
-		return members(raw, func(name string, value []byte) bool {
-			isNew := !seen[name]
-			seen[name] = true
-			return isNew && hasUniqueNames(value)
-		})
-	case '[':
-		return items(raw, hasUniqueNames)
-	default:
-		return true
-	}
 }

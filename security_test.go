@@ -386,7 +386,7 @@ func sources(t *testing.T) []string {
 
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 	want := strings.Fields(`.gitignore LICENSE README.md address.go client.go conn.go contract_test.go decode.go encode.go errors.go example_test.go files.go go.mod
-		http_test.go late_test.go params.go proxy_test.go records.go review_test.go security_test.go server_test.go tls_test.go transport.go types.go values.go values_test.go`)
+		http_test.go late_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go security_test.go server_test.go tls_test.go transport.go types.go values.go values_test.go`)
 	files := sources(t)
 	slices.Sort(files)
 	if !slices.Equal(files, want) {

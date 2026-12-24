@@ -543,7 +543,7 @@ func TestSDK13_RefusalsOfOtherPrograms(t *testing.T) {
 
 // TestSDK13_DefectAfterAWrite makes the defect itself, because no answer is known to cause one.
 func TestSDK13_DefectAfterAWrite(t *testing.T) {
-	got, err := written("write", func() (*WriteResult, bool) { panic(markValue) })
+	got, err := written("write", nil, func() (*WriteResult, bool) { panic(markValue) })
 	checkError(t, "panic", err, ErrUnknownOutcome)
 	if got != nil || errors.Unwrap(err) != nil {
 		t.Errorf("got %v, %v", got, err)

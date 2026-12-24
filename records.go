@@ -74,7 +74,14 @@ func (r *recordReader) state(collection string, raw []byte) (State, bool) {
 	return State{Record: record}, ok
 }
 
+// change reads the difference of one record.
 func (r *recordReader) change(raw []byte) (RecordChange, bool) {
+	change, ok := r.dryChange(raw)
+	return change, ok && change.ID != nil
+}
+
+// dryChange reads a difference of a dry run. For a token with a role of the database, a new record has no id.
+func (r *recordReader) dryChange(raw []byte) (RecordChange, bool) {
 	var read struct {
 		Collection string          `json:"collection"`
 		ID         json.RawMessage `json:"id"`
@@ -84,7 +91,13 @@ func (r *recordReader) change(raw []byte) (RecordChange, bool) {
 	if !readObject(raw, &read) || read.Collection == "" {
 		return RecordChange{}, false
 	}
-	id, hasID := readID(read.ID)
+	var id *int64
+	hasID := string(read.Before) == "null"
+	if read.ID != nil {
+		var number int64
+		number, hasID = readID(read.ID)
+		id = &number
+	}
 	before, hasBefore := r.state(read.Collection, read.Before)
 	after, hasAfter := r.state(read.Collection, read.After)
 	return RecordChange{read.Collection, id, before, after}, hasID && hasBefore && hasAfter
@@ -116,7 +129,10 @@ func (r *recordReader) entry(collection string, raw []byte) (HistoryEntry, bool)
 		Schema  bool            `json:"schema"`
 		Before  json.RawMessage `json:"before"`
 		After   json.RawMessage `json:"after"`
+		Types   json.RawMessage `json:"types"`
+		States  json.RawMessage `json:"states"`
 	}
+	// The answer about one change is also an entry, and History reads its other members.
 	if !readObject(raw, &read) || read.Change <= 0 || read.At.IsZero() || read.Undoes < 0 ||
 		read.Records < 0 {
 		return HistoryEntry{}, false

@@ -23,7 +23,6 @@ import (
 	"net/url"
 	"strconv"
 	"time"
-	"unicode/utf8"
 )
 
 const (
@@ -181,12 +180,12 @@ func (c *Client) Write(
 	if err != nil {
 		return nil, err
 	}
-	return written("write", func() (*WriteResult, bool) { return readSaved(got, len(changes)) })
+	return written("write", got.body, func() (*WriteResult, bool) { return readSaved(got, len(changes)) })
 }
 
 // written reads the answer to a write that was sent. A defect in the reader must not hide that the changes can be
 // saved, so this function also makes an error of a panic. The value of the panic can have a part of the answer.
-func written[T any](op string, read func() (T, bool)) (got T, err error) {
+func written[T any](op string, body []byte, read func() (T, bool)) (got T, err error) {
 	defer func() {
 		if recover() != nil {
 			var nothing T
@@ -196,7 +195,7 @@ func written[T any](op string, read func() (T, bool)) (got T, err error) {
 	got, ok := read()
 	if !ok {
 		var nothing T
-		return nothing, unknown(notLobster(op))
+		return nothing, unknown(wrongAnswer(op, body))
 	}
 	return got, nil
 }
@@ -226,7 +225,7 @@ func readSaved(got answer, changes int) (*WriteResult, bool) {
 		saved.Defaults, hasDefaults = list(answer.Defaults, changes, records.defaults)
 	}
 	saved.InsertedIDs = ids
-	return saved, hasIDs && hasTypes && hasDefaults
+	return saved, hasIDs && hasTypes && hasDefaults && hasUniqueNames(answer.Triggers)
 }
 
 // DryRun checks the changes and shows what they would do. It saves nothing. options can be nil.
@@ -251,12 +250,12 @@ func (c *Client) DryRun(
 	}
 	if decode("dry run", got.body, &answer) != nil || answer.Committed || !answer.DryRun {
 		// This server perhaps does not know dry_run, and saved the changes.
-		return nil, unknown(notLobster("dry run"))
+		return nil, unknown(wrongAnswer("dry run", got.body))
 	}
 	reader, hasTypes := newRecordReader(answer.Types)
-	records, ok := list(answer.Records, maxEntries, reader.change)
-	if !ok || !hasTypes || answer.More < 0 {
-		return nil, notLobster("dry run")
+	records, ok := list(answer.Records, maxEntries, reader.dryChange)
+	if !ok || !hasTypes || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
+		return nil, wrongAnswer("dry run", got.body)
 	}
 	return &DryRunResult{records, answer.More, answer.Triggers, got.requestID()}, nil
 }
@@ -321,13 +320,15 @@ func (c *Client) History(ctx context.Context, part HistoryRequest) (*History, er
 		entry, isEntry = reader.entry("", got.body)
 		history.Changes = []HistoryEntry{entry}
 		history.Records, ok = list(answer.States, maxEntries, reader.change)
+		ok = ok && hasUniqueNames(answer.Changes)
 	} else {
 		history.Changes, ok = list(answer.Changes, maxEntries, func(raw []byte) (HistoryEntry, bool) {
 			return reader.entry(part.Collection, raw)
 		})
+		ok = ok && hasUniqueNames(answer.States)
 	}
 	if !ok || !hasTypes || !isEntry || answer.More < 0 {
-		return nil, notLobster("history")
+		return nil, wrongAnswer("history", got.body)
 	}
 	return history, nil
 }
@@ -359,7 +360,7 @@ func (c *Client) UploadFile(ctx context.Context, place FilePlace, file NewFile) 
 	if err != nil {
 		return 0, err
 	}
-	return written("upload", func() (int64, bool) {
+	return written("upload", answer.body, func() (int64, bool) {
 		var saved struct {
 			Committed bool  `json:"committed"`
 			Change    int64 `json:"change"`
@@ -409,7 +410,7 @@ func (c *Client) Backup(ctx context.Context) (*Backup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return written("backup", func() (*Backup, bool) {
+	return written("backup", answer.body, func() (*Backup, bool) {
 		backup := Backup{RequestID: answer.requestID()}
 		err := decode("backup", answer.body, &backup)
 		return &backup, err == nil && backup.File != "" && backup.Records >= 0
@@ -456,12 +457,4 @@ func (c *Client) postJSON(ctx context.Context, call call, request map[string]any
 	call.method, call.body, call.max = http.MethodPost, body, maxResponse
 	call.sends, call.want = typeJSON, typeJSON
 	return c.calls.do(ctx, call)
-}
-
-// decode reads JSON. The error does not have a part of it.
-func decode(op string, body []byte, into any) error {
-	if !utf8.Valid(body) || !isShallow(body, maxAnswerDepth) || !readObject(body, into) {
-		return notLobster(op)
-	}
-	return nil
 }

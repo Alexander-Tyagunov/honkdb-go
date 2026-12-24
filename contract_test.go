@@ -212,9 +212,10 @@ func TestTypesOfRecords(t *testing.T) {
 	answer = `{"committed":false,"dry_run":true,"more":2,` + types + `,"records":[` +
 		`{"collection":"orders","id":"9","before":null,"after":` + record + `},` +
 		`{"collection":"orders","id":"8","before":"purged","after":{"total":null}}]}`
+	ids := []int64{9, 8}
 	changes := []RecordChange{
-		{"orders", 9, State{}, State{Record: want}},
-		{"orders", 8, State{IsPurged: true}, State{Record: Record{"total": nil}}},
+		{"orders", &ids[0], State{}, State{Record: want}},
+		{"orders", &ids[1], State{IsPurged: true}, State{Record: Record{"total": nil}}},
 	}
 	dry, err := client.DryRun(t.Context(), insertMark(), nil)
 	if err != nil || dry.More != 2 || dry.RequestID != markID || !reflect.DeepEqual(dry.Records, changes) {

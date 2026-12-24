@@ -1,6 +1,7 @@
 package lobsterdb
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -50,7 +51,8 @@ type Error struct {
 	// Status is the HTTP status, or 0 without an answer.
 	Status int
 	// Code is the reason for programs, such as "not_unique". It is empty when the answer does not come
-	// from the API. The server can have codes that are not in its documentation yet.
+	// from the API. The server can have codes that are not in its documentation yet. One code comes from the
+	// client: "repeated_name" is for an answer with an object that has a name twice.
 	Code string
 	// RequestID finds the request in the log of the server. It can be empty.
 	RequestID string
@@ -151,27 +153,29 @@ func notSent(e *Error) *Error {
 	return e
 }
 
-// addDetails reads the error of the API. Without a code it is not one, and nothing changes.
-func (e *Error) addDetails(body []byte) {
-	var parsed struct {
-		Error struct {
-			Code     string `json:"code"`
-			Message  string `json:"message"`
-			Hint     string `json:"hint"`
-			Start    *int   `json:"start"`
-			End      *int   `json:"end"`
-			Position int    `json:"position"`
-		} `json:"error"`
+// addDetails reads the error of the API. Without a code it is not one, and nothing changes. Then it returns what is wrong
+// with the answer.
+func (e *Error) addDetails(body []byte) *Error {
+	var answer struct {
+		Error json.RawMessage `json:"error"`
 	}
-	if decode("", body, &parsed) != nil || !isCode(parsed.Error.Code) {
-		return
+	var read struct {
+		Code     string `json:"code"`
+		Message  string `json:"message"`
+		Hint     string `json:"hint"`
+		Start    *int   `json:"start"`
+		End      *int   `json:"end"`
+		Position int    `json:"position"`
 	}
-	read := parsed.Error
+	if decode(e.Op, body, &answer) != nil || !readObject(answer.Error, &read) || !isCode(read.Code) {
+		return wrongAnswer(e.Op, body)
+	}
 	text := &serverText{message: read.Message, hint: read.Hint, position: max(read.Position, 0)}
 	if read.Start != nil && read.End != nil && *read.Start >= 0 && *read.End >= *read.Start {
 		text.start, text.end, text.hasSpan = *read.Start, *read.End, true
 	}
 	e.Code, e.details = read.Code, text
+	return e
 }
 
 // isCode accepts only letters and _, because the code is in the text of an error.

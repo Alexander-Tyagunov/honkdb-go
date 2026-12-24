@@ -249,6 +249,7 @@ func TestSDK13_ReadsAreRepeatedAtMostTwice(t *testing.T) {
 	var count atomic.Int32
 	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		count.Add(1)
+		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	client := newClient(t, server.URL)

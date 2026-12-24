@@ -1,0 +1,120 @@
+package lobsterdb
+
+import (
+	"encoding/json"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// codeRepeatedName is the only code of an [Error] that comes from the client.
+const codeRepeatedName = "repeated_name"
+
+// maxNames is the most names in one object of an answer, because each one needs far more memory than its bytes.
+const maxNames = 10_000
+
+// apiNames are the names that the client reads in an answer.
+var apiNames = strings.Fields(`after at before by change changes code collection columns committed defaults
+	defaults_complete dry_run elapsed_us end error file hint id inserted_ids message more name plan position reason
+	record records rows scanned schema size start states stats triggers truncated type types undoes`)
+
+// names tells about the names in JSON.
+type names int
+
+const (
+	areUnique names = iota
+	areRepeated
+	areTooMany
+)
+
+// namesIn looks at the names in each object of valid JSON, with at most limit names in one of them. Two programs can
+// read a name that is there twice in different ways, so a check of one says nothing about the other one.
+func namesIn(raw []byte, limit int) names {
+	found := areUnique
+	look := func(value []byte) bool {
+		found = namesIn(value, limit)
+		return found == areUnique
+	}
+	at := afterSpace(raw, 0)
+	if at == len(raw) {
+		return areUnique
+	}
+	switch raw[at] {
+	case '{':
+		seen := map[string]bool{}
+		members(raw, func(name string, value []byte) bool {
+			if seen[name] {
+				found = areRepeated
+				return false
+			}
+			if seen[name] = true; len(seen) > limit {
+				found = areTooMany
+				return false
+			}
+			return look(value)
+		})
+	case '[':
+		items(raw, look)
+	}
+	return found
+}
+
+func hasUniqueNames(raw []byte) bool { return namesIn(raw, maxNames) == areUnique }
+
+// readObject reads an object of the API. The library also takes "Committed" for "committed", and the last one of two
+// equal names. Another program could read such an answer in another way, so both are errors. The caller must check
+// each member that into has as a json.RawMessage.
+func readObject(raw []byte, into any) bool {
+	if json.Unmarshal(raw, into) != nil {
+		return false
+	}
+	seen := map[string]bool{}
+	return members(raw, func(name string, value []byte) bool {
+		if seen[name] || len(seen) == maxNames {
+			return false
+		}
+		seen[name] = true
+		// Only names with other characters can be one of the API in another form.
+		if strings.Trim(name, "abcdefghijklmnopqrstuvwxyz_") != "" && !slices.Contains(apiNames, name) &&
+			slices.ContainsFunc(apiNames, func(known string) bool { return strings.EqualFold(name, known) }) {
+			return false
+		}
+		isList := value[0] == '{' || value[0] == '['
+		return !isList || isRaw(into, name) || hasUniqueNames(value)
+	})
+}
+
+// isRaw tells if a struct has this member as a json.RawMessage.
+func isRaw(into any, name string) bool {
+	fields := reflect.TypeOf(into).Elem()
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		if field.Tag.Get("json") == name {
+			return field.Type == reflect.TypeFor[json.RawMessage]()
+		}
+	}
+	return false
+}
+
+// decode reads JSON. The error does not have a part of it.
+func decode(op string, body []byte, into any) error {
+	if !utf8.Valid(body) || !isShallow(body, maxAnswerDepth) || !readObject(body, into) {
+		return wrongAnswer(op, body)
+	}
+	return nil
+}
+
+// wrongAnswer makes the error for an answer that the client cannot read. A repeated name is the reason also when it is
+// in a value of the type json and something else is wrong: the readers do not tell their reason.
+func wrongAnswer(op string, body []byte) *Error {
+	failed := notLobster(op)
+	if utf8.Valid(body) && isShallow(body, maxAnswerDepth) && json.Valid(body) && namesIn(body, maxNames) == areRepeated {
+		failed.Code, failed.reason = codeRepeatedName, "an object in the answer has a name twice"
+	}
+	return failed
+}
+
+// hasUniqueNamesToSend is for JSON of the caller. Only the size of a request limits its names.
+func hasUniqueNamesToSend(raw []byte) bool { return namesIn(raw, math.MaxInt) == areUnique }

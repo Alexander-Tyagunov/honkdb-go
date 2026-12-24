@@ -254,7 +254,14 @@ func refused(call call, response *http.Response, use *connUse) (answer, time.Dur
 	if status >= 400 && isFromAPI(response.Header) {
 		body, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBody+1))
 		if err == nil && len(body) <= maxErrorBody && use.isAlone() {
-			failed.addDetails(body)
+			if wrong := failed.addDetails(body); wrong.Code == codeRepeatedName {
+				// It is not clear what this answer means, so it is not one.
+				wrong.Status, wrong.RequestID = status, requestID(response.Header)
+				if !call.isRead {
+					wrong = unknown(wrong)
+				}
+				return answer{}, -1, wrong
+			}
 		}
 		failed.RequestID = requestID(response.Header)
 	}
@@ -269,15 +276,23 @@ func refused(call call, response *http.Response, use *connUse) (answer, time.Dur
 	if !savedNothing && !call.isRead {
 		return answer{}, -1, unknown(failed)
 	}
-	switch status {
-	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable:
-		seconds, err := strconv.ParseUint(response.Header.Get("Retry-After"), 10, 16)
-		if err != nil {
-			seconds = 0
-		}
-		return answer{}, min(time.Duration(seconds)*time.Second, maxRetryAfter), failed
+	if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
+		return answer{}, retryAfter(response.Header), failed
 	}
 	return answer{}, -1, failed
+}
+
+// retryAfter is negative without a valid header: then nobody asked for another try.
+func retryAfter(header http.Header) time.Duration {
+	values := header["Retry-After"]
+	if len(values) != 1 || !isDigits(values[0]) {
+		return -1
+	}
+	seconds, err := strconv.ParseUint(values[0], 10, 16)
+	if err != nil {
+		return maxRetryAfter
+	}
+	return min(time.Duration(seconds)*time.Second, maxRetryAfter)
 }
 
 func kindOf(status int) Kind {

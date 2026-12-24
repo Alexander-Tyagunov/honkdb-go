@@ -3,7 +3,6 @@ package lobsterdb
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +39,7 @@ func decodeResult(body []byte) (*Result, error) {
 	if !hasColumns || !hasTypes || len(columns) != len(types) || !readObject(answer.Stats, &stats) ||
 		stats.Truncated == nil || stats.Scanned < 0 || stats.Elapsed < 0 ||
 		stats.Rows < 0 || stats.Rows > maxRows || stats.Rows*int64(len(columns)) > maxValues {
-		return nil, notLobster("query")
+		return nil, wrongAnswer("query", body)
 	}
 	read := make([]decoder, len(types))
 	for i, name := range types {
@@ -68,7 +67,11 @@ func decodeResult(body []byte) (*Result, error) {
 		return isRow && len(row) == len(read)
 	})
 	if !hasRows || int64(len(rows)) != stats.Rows {
-		return nil, protocolError("query", "the rows do not fit the columns")
+		failed := wrongAnswer("query", body)
+		if failed.Code == "" {
+			failed.reason = "the rows do not fit the columns"
+		}
+		return nil, failed
 	}
 	return &Result{Columns: columns, Types: types, Rows: rows, Stats: Stats{
 		stats.Plan, stats.Rows, stats.Scanned, *stats.Truncated,
@@ -199,8 +202,11 @@ func decoderOf(name string) decoder {
 			ok := readObject(raw, &v)
 			return v, ok && v.Name != "" && v.Size >= 0
 		}
-	default:
+	case "json":
+		// This is the text that a person or a program saved. It can have a name twice, and the caller gets it as it is.
 		return func(raw []byte) (any, bool) { return json.RawMessage(raw), true }
+	default:
+		return func(raw []byte) (any, bool) { return json.RawMessage(raw), hasUniqueNames(raw) }
 	}
 }
 
@@ -218,30 +224,6 @@ func readInt(raw []byte) (int64, bool) {
 func readID(raw []byte) (int64, bool) {
 	id, ok := readInt(raw)
 	return id, ok && id > 0
-}
-
-// apiNames are the names that the client reads in an answer.
-var apiNames = strings.Fields(`after at before by change changes code collection columns committed defaults
-	defaults_complete dry_run elapsed_us end error file hint id inserted_ids message more name plan position reason
-	record records rows scanned schema size start states stats triggers truncated type types undoes`)
-
-// readObject reads an object of the API. The library also takes "Committed" for "committed", and the last one of two
-// equal names. Another program could read such an answer in another way, so both are errors.
-func readObject(raw []byte, into any) bool {
-	if json.Unmarshal(raw, into) != nil {
-		return false
-	}
-	seen := map[string]bool{}
-	return members(raw, func(name string, _ []byte) bool {
-		if slices.Contains(apiNames, name) {
-			isNew := !seen[name]
-			seen[name] = true
-			return isNew
-		}
-		// Only names with other characters can be one of these in another form.
-		return strings.Trim(name, "abcdefghijklmnopqrstuvwxyz_") == "" ||
-			!slices.ContainsFunc(apiNames, func(known string) bool { return strings.EqualFold(name, known) })
-	})
 }
 
 func readText(raw []byte) (string, bool) {

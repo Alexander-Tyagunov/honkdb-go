@@ -38,13 +38,19 @@ func startServer(t *testing.T, args ...string) *realServer {
 // startServerWith makes the database with a command of the program: new or demo.
 func startServerWith(t *testing.T, command string, args ...string) *realServer {
 	t.Helper()
+	return startServerAfter(t, func(s *realServer) { s.run(t, command, s.database) }, args...)
+}
+
+// startServerAfter makes the database with a function, which can call the program before the server uses the file.
+func startServerAfter(t *testing.T, prepare func(*realServer), args ...string) *realServer {
+	t.Helper()
 	bin := os.Getenv("LOBSTER_BIN")
 	if bin == "" {
 		t.Skip("LOBSTER_BIN is not set")
 	}
 	folder := t.TempDir()
 	server := &realServer{database: filepath.Join(folder, "test.lobster"), bin: bin, log: &bytes.Buffer{}, isTLS: len(args) > 0}
-	server.run(t, command, server.database)
+	prepare(server)
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -336,14 +342,15 @@ func TestServer_SDK10_Params(t *testing.T) {
 		}
 	}
 	_, port, _ := net.SplitHostPort(server.address)
+	token := server.token(t, "read")
 	for _, host := range []string{"localhost", "LOCALHOST", "[::1]"} {
-		if _, err := newClientWith(t, "http://"+host+":"+port, server.token(t, "read")).Describe(t.Context()); err != nil {
+		if _, err := newClientWith(t, "http://"+host+":"+port, token).Describe(t.Context()); err != nil {
 			t.Errorf("%s: %v", host, err)
 		}
 	}
 }
 
-// changed returns the address of a relay to the server that replaces a text in each request.
+// changed returns the address of a relay to the server that replaces a text in each request and each answer.
 func (s *realServer) changed(t *testing.T, from, to string) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -358,16 +365,17 @@ func (s *realServer) changed(t *testing.T, from, to string) string {
 			return
 		}
 		defer server.Close()
-		go func() {
+		pass := func(out, in net.Conn) {
 			buffer := make([]byte, 1<<16)
 			for {
-				n, err := client.Read(buffer)
-				if _, wrong := server.Write(bytes.ReplaceAll(buffer[:n], []byte(from), []byte(to))); err != nil || wrong != nil {
+				n, err := in.Read(buffer)
+				if _, wrong := out.Write(bytes.ReplaceAll(buffer[:n], []byte(from), []byte(to))); err != nil || wrong != nil {
 					return
 				}
 			}
-		}()
-		_, _ = io.Copy(client, server)
+		}
+		go pass(server, client)
+		pass(client, server)
 	}
 	go func() {
 		for {
