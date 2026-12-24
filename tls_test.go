@@ -81,6 +81,9 @@ func TestSDK03_Certificates(t *testing.T) {
 		"only a common name": {
 			x509.Certificate{Subject: pkix.Name{CommonName: "127.0.0.1"}}, &trusted, 0, "for another name",
 		},
+		"a common name and a list of other names": {x509.Certificate{
+			Subject: pkix.Name{CommonName: "127.0.0.1"}, DNSNames: []string{"db.example"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 2)},
+		}, &trusted, 0, "for another name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

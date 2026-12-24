@@ -86,7 +86,7 @@ func Example_files() {
 		log.Fatal(err)
 	}
 	file, err := db.DownloadFile(context.Background(),
-		lobsterdb.FilePlace{Collection: "documents", ID: saved.InsertedIDs[0], Field: "scan"})
+		lobsterdb.FilePlace{Collection: "documents", ID: *saved.InsertedIDs[0], Field: "scan"})
 	if err != nil {
 		log.Fatal(err)
 	}

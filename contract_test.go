@@ -203,8 +203,9 @@ func TestTypesOfRecords(t *testing.T) {
 
 	answer = `{"committed":true,"inserted_ids":["9"],"change":41,` + types +
 		`,"defaults":[{"collection":"orders","id":"9","record":` + record + `}],"defaults_complete":false}`
+	nine := int64(9)
 	saved, err := client.Write(t.Context(), insertMark(), nil)
-	if err != nil || saved.Change != 41 || saved.RequestID != markID || !saved.AreDefaultsCut || !reflect.DeepEqual(saved.InsertedIDs, []int64{9}) ||
+	if err != nil || saved.Change != 41 || saved.RequestID != markID || !saved.AreDefaultsCut || !reflect.DeepEqual(saved.InsertedIDs, []*int64{&nine}) ||
 		!reflect.DeepEqual(saved.Defaults, []Defaults{{"orders", 9, want}}) {
 		t.Errorf("write: %v", err)
 	}
