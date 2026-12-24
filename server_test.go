@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -286,12 +287,18 @@ func TestServer_AllCalls(t *testing.T) {
 	_, err = stranger.Describe(ctx)
 	checkError(t, "wrong token", err, ErrAuth)
 
+	later := server.client(t, "http", "write")
 	server.stop()
 	if strings.Contains(server.log.String(), markValue) || strings.Contains(server.log.String(), markToken) {
 		t.Error("the log of the server has the value or the token")
 	}
-	_, err = client.Write(ctx, []Change{Delete("products", 2)}, nil)
+	_, err = later.Write(ctx, []Change{Delete("products", 2)}, nil)
 	checkError(t, "stopped server", err, ErrConnection)
+	// This client has an open connection. The write can go out before the client sees the end of it.
+	_, err = client.Write(ctx, []Change{Delete("products", 2)}, nil)
+	if !errors.Is(err, ErrConnection) && !errors.Is(err, ErrUnknownOutcome) {
+		t.Errorf("stopped server, open connection: %v", err)
+	}
 }
 
 // TestServer_SDK10_Params sends values that would change the query if they came into its text.
