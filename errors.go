@@ -202,12 +202,13 @@ func (e *Error) addDetails(body []byte) *Error {
 
 const (
 	codeChanged  = "record_changed"
+	codeInternal = "internal"
 	codeNotFound = "record_not_found"
 	codeRoles    = "roles_can_use"
 )
 
-// knownCodes are the codes in the API contract after which a write saved nothing. A code of a later server can mean
-// something else.
+// knownCodes are the codes in the API contract after which a write saved nothing. After a code of a
+// later server, the write can be saved.
 var knownCodes = strings.Fields(`backup_running broken_link busy check_failed cursor_expired disk_full forbidden id_exists
 	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed no_backup_dir not_allowed
 	not_found not_unique query_timeout query_too_large rate_limited record_changed record_not_found request_timeout
@@ -223,7 +224,7 @@ func (e *Error) reasonOf(isWrite bool) string {
 	switch {
 	case e.Kind == ErrRolesCanUse:
 		return askPerson
-	case isWrite && !slices.Contains(knownCodes, e.Code):
+	case isWrite && e.Code != codeInternal && !slices.Contains(knownCodes, e.Code):
 		return lookAtData
 	}
 	return ""

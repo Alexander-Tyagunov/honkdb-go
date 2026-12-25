@@ -185,11 +185,9 @@ func TestSDK06_SDK07_NoTokenOrValueInText(t *testing.T) {
 			failed.Code != "some_code" || failed.RequestID != markID {
 			t.Errorf("%d: wrong details", code)
 		}
-		if code == 500 {
-			kind = ErrUnknownOutcome
-		}
 		_, err = client.Write(t.Context(), insertMark(), nil)
-		checkError(t, "write", err, kind)
+		checkError(t, "write", err, ErrUnknownOutcome)
+		noMarks(t, "error of a write", err)
 	}
 	// JSON is for data that the caller asked for, so only fmt must hide it here.
 	for _, object := range append(dataObjects(), insertMark(), []RecordChange{{After: State{Record: Record{"a": markValue}}}}) {

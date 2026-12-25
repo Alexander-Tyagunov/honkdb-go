@@ -255,8 +255,9 @@ func TestKeys_ClearAnswers(t *testing.T) {
 	for step, kind := range map[string]Kind{
 		"error 400 invalid_input": ErrRequest, "error 409 key_reused": ErrRequest, "error 409 not_unique": ErrRequest,
 		"error 409 record_changed": ErrRecordChanged, "error 401 unauthorized": ErrAuth, "error 403 not_allowed": ErrAuth,
-		"error 429 busy": ErrBusy, "error 503 busy": ErrBusy, "error 507 full": ErrServer, "error 500 internal": ErrUnknownOutcome,
+		"error 429 busy": ErrBusy, "error 503 busy": ErrBusy, "error 507 disk_full": ErrServer, "error 500 internal": ErrUnknownOutcome,
 		"error 502 -": ErrUnknownOutcome, "error 307 other": ErrUnknownOutcome, "extra": ErrUnknownOutcome,
+		"error 409 some_later_code": ErrUnknownOutcome, "error 503 some_later_code": ErrUnknownOutcome,
 	} {
 		first := newKeyServer(t, withKeys, step)
 		_, err := writeMark(first.client())

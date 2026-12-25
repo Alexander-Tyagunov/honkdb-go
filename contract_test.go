@@ -34,16 +34,20 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 		{409, both, "key_reused", ErrRequest, ErrRequest},
 		{409, both, "roles_can_use", ErrRolesCanUse, ErrRolesCanUse},
 		{400, both, "roles_can_use", ErrRequest, ErrRequest},
-		{409, both, "a_new_code", ErrRequest, ErrRequest},
-		{403, both, "a_new_code", ErrAuth, ErrAuth},
-		{503, both, "a_new_code", ErrBusy, ErrBusy},
+		{400, both, "some_later_code", ErrUnknownOutcome, ErrRequest},
+		{403, both, "some_later_code", ErrUnknownOutcome, ErrAuth},
+		{408, both, "some_later_code", ErrUnknownOutcome, ErrTimeout},
+		{409, both, "some_later_code", ErrUnknownOutcome, ErrRequest},
+		{429, both, "some_later_code", ErrUnknownOutcome, ErrBusy},
+		{503, both, "some_later_code", ErrUnknownOutcome, ErrBusy},
+		{507, both, "some_later_code", ErrUnknownOutcome, ErrServer},
 		{413, both, "request_too_large", ErrRequest, ErrRequest},
 		{421, both, "wrong_host", ErrRequest, ErrRequest},
 		{422, both, "query_timeout", ErrRequest, ErrRequest},
 		{422, both, "write_too_large", ErrRequest, ErrRequest},
 		{429, both, "rate_limited", ErrBusy, ErrBusy},
 		{500, both, "internal", ErrUnknownOutcome, ErrServer},
-		{502, both, "a_new_code", ErrUnknownOutcome, ErrServer},
+		{502, both, "some_later_code", ErrUnknownOutcome, ErrServer},
 		{503, both, "busy", ErrBusy, ErrBusy},
 		{507, both, "disk_full", ErrServer, ErrServer},
 		{200, onlyCode, "busy", ErrUnknownOutcome, ErrProtocol},
@@ -68,6 +72,9 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 				if test.marks == both || test.marks == onlyHeader {
 					w.Header().Set("Lobster-Api-Version", "1")
 				}
+				if test.marks == both {
+					w.Header().Set("Lobster-Request-Id", fmt.Sprintf("%032x", count.Load()))
+				}
 				w.Header().Set("Content-Type", typeJSON)
 				w.WriteHeader(test.status)
 				if test.marks == both || test.marks == onlyCode {
@@ -77,8 +84,11 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 			client := newClient(t, server.URL)
 			_, err := client.Write(t.Context(), insertMark(), nil)
 			checkError(t, "write", err, test.write)
-			// Only a code that the client knows tells that nothing was saved.
-			isNew := test.code == "a_new_code" && test.write != ErrUnknownOutcome
+			if failed := err.(*Error); test.marks == both && test.status >= 400 &&
+				(failed.Code != test.code || failed.RequestID != fmt.Sprintf("%032x", 1)) {
+				t.Errorf("the code is %q, the request ID is %q", failed.Code, failed.RequestID)
+			}
+			isNew := test.code == "some_later_code"
 			if strings.Contains(err.Error(), "Look at what is saved") != isNew || strings.Contains(err.Error(), "nothing was saved") {
 				t.Errorf("write: %v", err)
 			}

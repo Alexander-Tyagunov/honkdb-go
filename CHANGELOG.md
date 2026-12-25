@@ -16,7 +16,7 @@ The first version of the client, for LobsterDB 0.2.0 or later and version 1 of i
   `file_hash_mismatch`.
 - `Info`: the version of the server and the changes of the schema that it can do.
 - `Other` of a write and a dry run has the members of the answer that this version does not read.
-- After a write with a code that this version does not know, the error does not claim that nothing was saved.
+- After a write, a code that this version does not know gives `ErrUnknownOutcome` with every status.
 - Connections with `https`, and with `http` only on the same computer.
 - An error for each result that is not clear, and no repeated write by default.
 - An answer over a limit of the client has the code `answer_too_large`, and the error tells the limit.

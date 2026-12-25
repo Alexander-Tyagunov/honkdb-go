@@ -709,7 +709,7 @@ func TestConformanceCodes(t *testing.T) {
 		}
 		codes = append(codes, strings.Split(list, ", ")...)
 	}
-	want := append([]string{"internal"}, knownCodes...)
+	want := append([]string{codeInternal}, knownCodes...)
 	slices.Sort(codes)
 	slices.Sort(want)
 	if !slices.Equal(codes, want) {

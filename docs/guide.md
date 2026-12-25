@@ -517,12 +517,12 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 - `ServerMessage()` and `ServerHint()` return the text of the server. It can have names of collections, fields and
   choices, and names from your request. Do not log it, and do not show it to other people.
 
-After a write, only an answer of the server itself with a code tells that nothing was saved. Each other answer, such as
-a `503` of a proxy, is `ErrUnknownOutcome`.
+After a write, only an answer of the server itself with a code that this version knows tells that nothing was saved.
+Each other answer, such as a `503` of a proxy, is `ErrUnknownOutcome`.
 
-A later server can send a code that this version does not know. The kind then comes from the status, and `Code` has the
-code. After a write with such a code, it is not certain that nothing was saved. The text of the error tells this. Look at
-what is saved before you send the write again.
+A later server can send a code that this version does not know. For a read, the kind then comes from the status. After a
+write, a code that this version does not know gives `ErrUnknownOutcome` with every status. The write can be saved, so
+look at the data before you send it again. `Code` has the code.
 
 A log with `fmt` or `log/slog` shows only a summary of a query, a record or a result, with two exceptions:
 

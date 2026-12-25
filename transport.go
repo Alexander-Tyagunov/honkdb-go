@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -369,14 +370,13 @@ func refused(call call, response *http.Response, use *connUse) (answer, time.Dur
 		}
 		failed.RequestID = requestID(response.Header)
 	}
-	// Only an answer of the API with a code tells that a write saved nothing. A proxy can send each of
-	// these after it passed the request on.
-	savedNothing := false
 	if failed.Code != "" {
-		savedNothing = status < 500 || status == http.StatusServiceUnavailable ||
-			status == http.StatusInsufficientStorage
-		failed.reason = failed.reasonOf(savedNothing && !call.isRead)
+		failed.reason = failed.reasonOf(!call.isRead)
 	}
+	// Only an answer of the API with a known code tells that a write saved nothing. A proxy can send each of
+	// these after it passed the request on.
+	savedNothing := slices.Contains(knownCodes, failed.Code) &&
+		(status < 500 || status == http.StatusServiceUnavailable || status == http.StatusInsufficientStorage)
 	if !savedNothing && !call.isRead {
 		return answer{}, -1, unknown(failed)
 	}
