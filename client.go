@@ -221,12 +221,13 @@ func (c *Client) write(
 	if failed != nil {
 		return nil, failed
 	}
-	return written("write", got.body, func() (*WriteResult, bool) { return readSaved(got, len(changes)) })
+	fields := newFieldLimit()
+	return written("write", got.body, func() (*WriteResult, bool) { return readSaved(got, len(changes), fields) }, fields)
 }
 
 // written reads the answer to a write that was sent. A defect in the reader must not hide that the changes can be
 // saved, so this function also makes an error of a panic. The value of the panic can have a part of the answer.
-func written[T any](op string, body []byte, read func() (T, bool)) (got T, err error) {
+func written[T any](op string, body []byte, read func() (T, bool), limits ...*limit) (got T, err error) {
 	defer func() {
 		if recover() != nil {
 			var nothing T
@@ -236,13 +237,13 @@ func written[T any](op string, body []byte, read func() (T, bool)) (got T, err e
 	got, ok := read()
 	if !ok {
 		var nothing T
-		return nothing, unknown(wrongAnswer(op, body))
+		return nothing, unknown(wrongAnswer(op, body, limits...))
 	}
 	return got, nil
 }
 
 // readSaved reads the answer to a write with this number of changes.
-func readSaved(got answer, changes int) (*WriteResult, bool) {
+func readSaved(got answer, changes int, fields *limit) (*WriteResult, bool) {
 	var answer struct {
 		Committed   bool            `json:"committed"`
 		InsertedIDs json.RawMessage `json:"inserted_ids"`
@@ -260,13 +261,13 @@ func readSaved(got answer, changes int) (*WriteResult, bool) {
 		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete, Replayed: isReplayed(got.header),
 	}
 	isReplayed := saved.Replayed
-	ids, hasIDs := list(answer.InsertedIDs, changes, readNewID(isReplayed))
-	records, hasTypes := newRecordReader(answer.Types)
+	ids, hasIDs := list(answer.InsertedIDs, newLimit("ids", changes), readNewID(isReplayed))
+	records, hasTypes := newRecordReader(answer.Types, fields)
 	hasDefaults := true
 	if answer.Defaults != nil && isReplayed {
 		return nil, false
 	} else if answer.Defaults != nil {
-		saved.Defaults, hasDefaults = list(answer.Defaults, changes, records.defaults)
+		saved.Defaults, hasDefaults = list(answer.Defaults, newLimit("defaults", changes), records.defaults)
 	}
 	saved.InsertedIDs = ids
 	return saved, hasIDs && hasTypes && hasDefaults && hasUniqueNames(answer.Triggers)
@@ -296,10 +297,11 @@ func (c *Client) DryRun(
 		// This server perhaps does not know dry_run, and saved the changes.
 		return nil, unknown(wrongAnswer("dry run", got.body))
 	}
-	reader, hasTypes := newRecordReader(answer.Types)
-	records, ok := list(answer.Records, maxEntries, reader.dryChange)
+	most, fields := newLimit("records", maxEntries), newFieldLimit()
+	reader, hasTypes := newRecordReader(answer.Types, fields)
+	records, ok := list(answer.Records, most, reader.dryChange)
 	if !ok || !hasTypes || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
-		return nil, wrongAnswer("dry run", got.body)
+		return nil, wrongAnswer("dry run", got.body, most, fields)
 	}
 	return &DryRunResult{records, answer.More, answer.Triggers, got.requestID()}, nil
 }
@@ -356,23 +358,24 @@ func (c *Client) History(ctx context.Context, part HistoryRequest) (*History, er
 	if err := decode("history", got.body, &answer); err != nil {
 		return nil, err
 	}
-	reader, hasTypes := newRecordReader(answer.Types)
+	entries, records, fields := newLimit("history entries", maxEntries), newLimit("records", maxEntries), newFieldLimit()
+	reader, hasTypes := newRecordReader(answer.Types, fields)
 	history := &History{More: answer.More, RequestID: got.requestID()}
 	ok, isEntry := false, true
 	if part.Change > 0 {
 		var entry HistoryEntry
 		entry, isEntry = reader.entry("", got.body)
 		history.Changes = []HistoryEntry{entry}
-		history.Records, ok = list(answer.States, maxEntries, reader.change)
+		history.Records, ok = list(answer.States, records, reader.change)
 		ok = ok && hasUniqueNames(answer.Changes)
 	} else {
-		history.Changes, ok = list(answer.Changes, maxEntries, func(raw []byte) (HistoryEntry, bool) {
+		history.Changes, ok = list(answer.Changes, entries, func(raw []byte) (HistoryEntry, bool) {
 			return reader.entry(part.Collection, raw)
 		})
 		ok = ok && hasUniqueNames(answer.States)
 	}
 	if !ok || !hasTypes || !isEntry || answer.More < 0 {
-		return nil, wrongAnswer("history", got.body)
+		return nil, wrongAnswer("history", got.body, entries, records, fields)
 	}
 	return history, nil
 }

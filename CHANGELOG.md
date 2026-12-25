@@ -10,6 +10,7 @@ The first version of the client, for LobsterDB 0.2.0 or later and version 1 of i
   An `expected` without a value is an error, also in an `Operation`.
 - Connections with `https`, and with `http` only on the same computer.
 - An error for each result that is not clear, and no repeated write by default.
+- An answer over a limit of the client has the code `answer_too_large`, and the error tells the limit.
 - No write, file or backup is sent after the time limit of its call, also when the computer was asleep in between.
 - `WithWriteKeys(true)`: the client can send a write again after a lost answer, and the server saves it only one time.
   `Replayed` tells that the answer is a repeated one. LobsterDB 0.1.0 cannot open the database after the first write

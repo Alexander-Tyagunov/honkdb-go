@@ -8,14 +8,16 @@ import (
 // maxFields is the most values of records in one answer.
 const maxFields = 1_000_000
 
+func newFieldLimit() *limit { return newLimit("field values", maxFields) }
+
 // recordReader reads the records of one answer with the types that the answer has.
 type recordReader struct {
-	types map[string]map[string]decoder
-	left  int
+	types  map[string]map[string]decoder
+	fields *limit
 }
 
-func newRecordReader(types []byte) (*recordReader, bool) {
-	r := &recordReader{map[string]map[string]decoder{}, maxFields}
+func newRecordReader(types []byte, fields *limit) (*recordReader, bool) {
+	r := &recordReader{map[string]map[string]decoder{}, fields}
 	if types == nil {
 		return r, true
 	}
@@ -23,27 +25,22 @@ func newRecordReader(types []byte) (*recordReader, bool) {
 		if r.types[collection] != nil {
 			return false
 		}
-		fields := map[string]decoder{}
-		r.types[collection] = fields
-		return r.take() && members(raw, func(field string, raw []byte) bool {
+		types := map[string]decoder{}
+		r.types[collection] = types
+		return r.fields.take() && members(raw, func(field string, raw []byte) bool {
 			name, ok := readText(raw)
-			isNew := fields[field] == nil
-			fields[field] = decoderOf(name)
-			return ok && isNew && r.take()
+			isNew := types[field] == nil
+			types[field] = decoderOf(name)
+			return ok && isNew && r.fields.take()
 		})
 	})
 	return r, ok
 }
 
-func (r *recordReader) take() bool {
-	r.left--
-	return r.left >= 0
-}
-
 func (r *recordReader) record(collection string, raw []byte) (Record, bool) {
 	record, types := Record{}, r.types[collection]
 	ok := members(raw, func(field string, raw []byte) bool {
-		if _, isTwice := record[field]; isTwice || !r.take() {
+		if _, isTwice := record[field]; isTwice || !r.fields.take() {
 			return false
 		}
 		if string(raw) == "null" {

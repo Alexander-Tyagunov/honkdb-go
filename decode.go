@@ -18,6 +18,22 @@ const (
 	maxEntries = 10_000
 )
 
+// limit counts things in an answer, up to the most that the client reads.
+type limit struct {
+	things    string
+	most, all int
+}
+
+func newLimit(things string, most int) *limit { return &limit{things: things, most: most} }
+
+// take is false for the first thing over the limit. Then the reader stops.
+func (l *limit) take() bool {
+	l.all++
+	return !l.isOver()
+}
+
+func (l *limit) isOver() bool { return l.all > l.most }
+
 func decodeResult(body []byte) (*Result, error) {
 	var answer struct {
 		Columns json.RawMessage `json:"columns"`
@@ -28,8 +44,9 @@ func decodeResult(body []byte) (*Result, error) {
 	if err := decode("query", body, &answer); err != nil {
 		return nil, err
 	}
-	columns, hasColumns := list(answer.Columns, maxColumns, readText)
-	types, hasTypes := list(answer.Types, maxColumns, readText)
+	width := newLimit("columns", maxColumns)
+	columns, hasColumns := list(answer.Columns, width, readText)
+	types, hasTypes := list(answer.Types, newLimit("columns", maxColumns), readText)
 	var stats struct {
 		Plan      string `json:"plan"`
 		Rows      int64  `json:"rows"`
@@ -38,9 +55,14 @@ func decodeResult(body []byte) (*Result, error) {
 		Elapsed   int64  `json:"elapsed_us"`
 	}
 	if !hasColumns || !hasTypes || len(columns) != len(types) || !readObject(answer.Stats, &stats) ||
-		stats.Truncated == nil || stats.Scanned < 0 || stats.Elapsed < 0 ||
-		stats.Rows < 0 || stats.Rows > maxRows || stats.Rows*int64(len(columns)) > maxValues {
-		return nil, wrongAnswer("query", body)
+		stats.Truncated == nil || stats.Scanned < 0 || stats.Elapsed < 0 || stats.Rows < 0 {
+		return nil, wrongAnswer("query", body, width)
+	}
+	if stats.Rows > maxRows {
+		return nil, wrongAnswer("query", body, &limit{"rows", maxRows, maxRows + 1})
+	}
+	if values := int(stats.Rows) * len(columns); values > maxValues {
+		return nil, wrongAnswer("query", body, &limit{"values", maxValues, values})
 	}
 	read := make([]decoder, len(types))
 	for i, name := range types {
@@ -84,11 +106,11 @@ func decodeResult(body []byte) (*Result, error) {
 	}}, nil
 }
 
-// list reads an array with at most max items. ok is false also when there is no array.
-func list[T any](raw []byte, max int, read func([]byte) (T, bool)) (all []T, ok bool) {
+// list reads an array up to a limit. ok is false also when there is no array.
+func list[T any](raw []byte, most *limit, read func([]byte) (T, bool)) (all []T, ok bool) {
 	all = []T{}
 	ok = items(raw, func(raw []byte) bool {
-		if len(all) == max {
+		if !most.take() {
 			return false
 		}
 		one, ok := read(raw)

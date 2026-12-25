@@ -5,12 +5,16 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
-// codeRepeatedName is a code of an [Error] that comes only from the client, like codeWrongCheck.
-const codeRepeatedName = "repeated_name"
+// These are codes of an [Error] that come only from the client, like codeWrongCheck.
+const (
+	codeRepeatedName = "repeated_name"
+	codeTooLarge     = "answer_too_large"
+)
 
 // maxNames is the most names in one object of an answer, because each one needs far more memory than its bytes.
 const maxNames = 10_000
@@ -114,13 +118,41 @@ func decode(op string, body []byte, into any) error {
 }
 
 // wrongAnswer makes the error for an answer that the client cannot read. A repeated name is the reason also when it is
-// in a value of the type json and something else is wrong: the readers do not tell their reason.
-func wrongAnswer(op string, body []byte) *Error {
+// in a value of the type json and something else is wrong: the readers do not tell their reason. limits are those that
+// the readers used.
+func wrongAnswer(op string, body []byte, limits ...*limit) *Error {
 	failed := notLobster(op)
-	if utf8.Valid(body) && isShallow(body, maxAnswerDepth) && json.Valid(body) && namesIn(body, maxNames) == areRepeated {
+	if !utf8.Valid(body) || !isShallow(body, maxAnswerDepth) || !json.Valid(body) {
+		return failed
+	}
+	found := namesIn(body, maxNames)
+	if found == areRepeated {
 		failed.Code, failed.reason = codeRepeatedName, "an object in the answer has a name twice"
+		return failed
+	}
+	if found == areTooMany {
+		limits = append(limits, &limit{"names in an object", maxNames, maxNames + 1})
+	}
+	for _, l := range limits {
+		if l.isOver() {
+			failed.Code = codeTooLarge
+			failed.reason = "the answer has too many " + l.things + " for this client (limit " + withCommas(l.most) + ")"
+			// After a write, this advice would be wrong.
+			if op == "query" || op == "history" || op == "dry run" {
+				failed.reason += ". Ask for fewer rows, fields or entries"
+			}
+			break
+		}
 	}
 	return failed
+}
+
+func withCommas(number int) string {
+	text := strconv.Itoa(number)
+	for at := len(text) - 3; at > 0; at -= 3 {
+		text = text[:at] + "," + text[at:]
+	}
+	return text
 }
 
 // hasUniqueNamesToSend is for JSON of the caller. Only the size of a request limits its names.

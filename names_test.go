@@ -62,7 +62,7 @@ func TestSDK14_RepeatedNamesInAResult(t *testing.T) {
 	}
 	for _, text := range []string{start + emptyStats + many.String() + "}", start + emptyStats + `,"new":{` + many.String()[1:] + "}}"} {
 		_, err = decodeResult([]byte(text))
-		checkCode(t, "too many names", err, ErrProtocol, "")
+		checkCode(t, "too many names", err, ErrProtocol, "answer_too_large")
 	}
 }
 
