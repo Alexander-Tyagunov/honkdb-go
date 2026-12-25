@@ -45,43 +45,46 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, failed := readInfo(got.body)
+	life, failed := keyLifeIn(got.body)
 	if failed != nil {
 		return nil, failed
 	}
-	if info.Version == "" {
-		return nil, notLobster("info")
-	}
-	info.RequestID = got.requestID()
-	return info, nil
-}
-
-// readInfo accepts an answer without a version, because the write keys do not need it.
-func readInfo(body []byte) (*Info, *Error) {
 	var read struct {
 		Version string          `json:"version"`
 		Changes json.RawMessage `json:"schema_changes"`
-		Keys    json.RawMessage `json:"idempotency"`
 	}
-	if decode("info", body, &read) != nil {
-		return nil, wrongAnswer("info", body)
+	if decode("info", got.body, &read) != nil {
+		return nil, wrongAnswer("info", got.body)
 	}
 	most := newLimit("schema changes", maxEntries)
 	changes, ok := optionalList(read.Changes, most, readText)
 	if !ok || slices.Contains(changes, "") {
-		return nil, wrongAnswer("info", body, most)
+		return nil, wrongAnswer("info", got.body, most)
 	}
-	info := &Info{Version: read.Version, SchemaChanges: changes}
+	if read.Version == "" {
+		return nil, notLobster("info")
+	}
+	return &Info{read.Version, changes, life, got.requestID()}, nil
+}
+
+// keyLifeIn reads how long the server keeps a key, or 0 when it keeps none. It looks at no other member of the answer,
+// because another form of one must not stop a write.
+func keyLifeIn(body []byte) (time.Duration, *Error) {
+	var read struct {
+		Keys json.RawMessage `json:"idempotency"`
+	}
+	if decode("info", body, &read) != nil {
+		return 0, wrongAnswer("info", body)
+	}
 	if read.Keys == nil || string(read.Keys) == "null" {
-		return info, nil
+		return 0, nil
 	}
 	var keys struct {
 		Seconds int64 `json:"seconds"`
 	}
 	const longest = 365 * 24 * 60 * 60 // More than each real value, and far from the limit of a time.Duration.
 	if !readObject(read.Keys, &keys) || keys.Seconds <= 0 {
-		return nil, wrongAnswer("info", body)
+		return 0, wrongAnswer("info", body)
 	}
-	info.KeyLife = time.Duration(min(keys.Seconds, longest)) * time.Second
-	return info, nil
+	return time.Duration(min(keys.Seconds, longest)) * time.Second, nil
 }

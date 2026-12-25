@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -96,9 +97,12 @@ func TestFileHash_OfADownload(t *testing.T) {
 }
 
 func TestExpectedFile(t *testing.T) {
+	var mu sync.Mutex // A lost answer does not order the server before the test.
 	var got []*http.Request
 	status, body := 200, `{"committed":true,"change":3}`
 	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
 		got = append(got, r)
 		if status == 0 {
 			panic(http.ErrAbortHandler)
@@ -111,12 +115,19 @@ func TestExpectedFile(t *testing.T) {
 	})
 	client := newClient(t, server.URL, WithWriteKeys(true))
 	place, file, hash := FilePlace{"c", 1, "f"}, NewFile{Name: "a"}, hashOf("a")
+	upload := func(expected ExpectedFile) (int64, error) {
+		return client.UploadFileExpecting(t.Context(), place, file, expected)
+	}
 	for _, test := range []struct {
-		expected   []ExpectedFile
+		upload     func() (int64, error)
 		mode, hash string
-	}{{nil, "", ""}, {[]ExpectedFile{ExpectNoFile()}, "null", ""}, {[]ExpectedFile{ExpectFile(hash)}, "sha256", hash}} {
+	}{
+		{func() (int64, error) { return client.UploadFile(t.Context(), place, file) }, "", ""},
+		{func() (int64, error) { return upload(ExpectNoFile()) }, "null", ""},
+		{func() (int64, error) { return upload(ExpectFile(hash)) }, "sha256", hash},
+	} {
 		got = nil
-		change, err := client.UploadFile(t.Context(), place, file, test.expected...)
+		change, err := test.upload()
 		if err != nil || change != 3 || len(got) != 1 {
 			t.Fatalf("%v, %d requests", err, len(got))
 		}
@@ -128,25 +139,25 @@ func TestExpectedFile(t *testing.T) {
 		}
 	}
 	got = nil
-	expected := [][]ExpectedFile{{{}}, {ExpectNoFile(), ExpectFile(hash)}, {ExpectNoFile(), ExpectNoFile()}}
+	_, err := upload(ExpectedFile{})
+	checkError(t, "the zero value", err, ErrRequest)
 	for _, wrong := range wrongHashes {
-		expected = append(expected, []ExpectedFile{ExpectFile(wrong)})
-	}
-	for _, wrong := range expected {
-		_, err := client.UploadFile(t.Context(), place, file, wrong...)
+		_, err = upload(ExpectFile(wrong))
 		checkError(t, "wrong hash", err, ErrRequest)
 	}
 	if len(got) != 0 {
 		t.Error("a wrong hash was sent")
 	}
 	status = 0
-	_, err := client.UploadFile(t.Context(), place, file, ExpectFile(hash))
+	_, err = upload(ExpectFile(hash))
 	checkError(t, "lost answer", err, ErrUnknownOutcome)
+	mu.Lock()
 	if len(got) != 1 || strings.Contains(err.Error(), hash) {
 		t.Errorf("the upload was sent %d times: %v", len(got), err)
 	}
 	status, body = 409, `{"error":{"code":"record_changed","message":"a"}}`
-	_, err = client.UploadFile(t.Context(), place, file, ExpectFile(hash))
+	mu.Unlock()
+	_, err = upload(ExpectFile(hash))
 	checkCode(t, "another file", err, ErrRecordChanged, "record_changed")
 }
 
@@ -159,7 +170,7 @@ func TestServer_ExpectedFile(t *testing.T) {
 	}
 	place := FilePlace{"products", 1, "manual"}
 	upload := func(text string, expected ExpectedFile) error {
-		_, err := client.UploadFile(t.Context(), place, NewFile{Name: "a.txt", Content: []byte(text)}, expected)
+		_, err := client.UploadFileExpecting(t.Context(), place, NewFile{Name: "a.txt", Content: []byte(text)}, expected)
 		return err
 	}
 	checkError(t, "no file is there", upload("a", ExpectFile(hashOf("a"))), ErrRecordChanged)

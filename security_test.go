@@ -233,7 +233,7 @@ func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 		ToldList.Get ToldList.LogValue ToldList.MarshalJSON
 		Appointment.String Backup.Format Backup.LogValue Change.Expect Change.Format Change.LogValue Choice Client.Backup Client.Close Client.Describe
 		Client.DownloadFile Client.DryRun Client.Edit Client.Format Client.Health Client.History Client.LogValue
-		Client.Query Client.Ready Client.UploadFile Client.Write Date.String Decimal.Rat Decimal.String
+		Client.Query Client.Ready Client.UploadFile Client.UploadFileExpecting Client.Write Date.String Decimal.Rat Decimal.String
 		Defaults.Format Defaults.LogValue Delete DryRunResult.Format DryRunResult.LogValue Error.Error
 		Error.Format Error.Is Error.LogValue Error.Position Error.ServerHint Error.ServerMessage Error.Span
 		Error.Unwrap File.Format File.LogValue FileInfo.Format FileInfo.LogValue History.Format

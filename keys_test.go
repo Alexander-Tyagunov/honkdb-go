@@ -274,6 +274,31 @@ func TestKeys_ClearAnswers(t *testing.T) {
 	}
 }
 
+// TestKeys_OtherMembers has answers with another form of a member that is not about keys. Only Info refuses them.
+func TestKeys_OtherMembers(t *testing.T) {
+	for _, members := range []string{
+		`"schema_changes":null`, `"schema_changes":"add_fields"`, `"schema_changes":[1,""]`, `"schema_changes":{"a":[]}`,
+		`"version":7`, `"version":null`, `"version":""`, `"version":{"a":1}`, `"name":[1]`, `"new":{"seconds":0}`,
+	} {
+		for keys, saved := range map[string]int{`"idempotency":{"seconds":3600,"new":[1]}`: 1, `"idempotency":null`: 2} {
+			info := "{" + members + "," + keys + "}"
+			server := newKeyServer(t, info, "", "")
+			client := server.client()
+			for range 2 {
+				if _, err := writeMark(client); err != nil {
+					t.Errorf("%s: %v", info, err)
+				}
+			}
+			if hasKey := server.writes[0].key != ""; hasKey != (saved == 1) {
+				t.Errorf("%s: a write has a key: %t", info, hasKey)
+			}
+			server.want(info, 1, 2, 2)
+			_, err := client.Info(t.Context())
+			checkError(t, info, err, ErrProtocol)
+		}
+	}
+}
+
 func TestKeys_Support(t *testing.T) {
 	for _, info := range []string{withoutKeys, `{}`, `{"name":"lobsterdb"}`, "403", "404"} {
 		server := newKeyServer(t, info, "", "lost")

@@ -212,10 +212,11 @@ type WriteResult struct {
 	AreDefaultsCut bool
 	// Triggers has the triggers that ran, as JSON.
 	Triggers json.RawMessage
-	// AddedFields has the new fields of [AddFields]. When Replayed is true, the server does not tell them.
+	// AddedFields has the new fields of [AddFields]. It is "not told" when the answer does not have them, such as a
+	// repeated one. The fields are saved then too.
 	AddedFields ToldList[AddedField]
-	// SecondLinks has a warning for each new field that is a second link to the same collection. When Replayed is true,
-	// the server does not tell them.
+	// SecondLinks has a warning for each new field that is a second link to the same collection. It is "not told" when
+	// AddedFields is.
 	SecondLinks ToldList[SecondLink]
 	// Replayed is true when an earlier try of this call saved the changes, and its answer was lost. Then Defaults and
 	// Triggers are empty, also when the server added values or ran triggers. See [WithWriteKeys].
@@ -258,10 +259,12 @@ type DryRunResult struct {
 	More int64
 	// Triggers has the triggers that ran, as JSON.
 	Triggers json.RawMessage
-	// AddedFields has the new fields of [AddFields], and which roles of the database would see or write them.
-	AddedFields []AddedField
-	// SecondLinks has a warning for each new field that is a second link to the same collection.
-	SecondLinks []SecondLink
+	// AddedFields has the new fields of [AddFields], and which roles of the database would see or write them. It is
+	// "not told" when the answer does not have them.
+	AddedFields ToldList[AddedField]
+	// SecondLinks has a warning for each new field that is a second link to the same collection. It is "not told" when
+	// AddedFields is.
+	SecondLinks ToldList[SecondLink]
 	// Other has the members of the answer that this version of the client does not read, as JSON.
 	Other map[string]json.RawMessage
 	// RequestID finds the call in the log of the server.

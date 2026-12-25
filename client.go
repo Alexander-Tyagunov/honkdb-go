@@ -217,12 +217,16 @@ func (c *Client) write(
 	if err != nil {
 		return nil, err
 	}
+	// The caller can change the list while the call runs.
+	addsFields := hasAddFields(changes)
 	got, failed := c.calls.write(ctx, prepared)
 	if failed != nil {
 		return nil, failed
 	}
 	fields := newFieldLimit()
-	return written("write", got.body, func() (*WriteResult, bool) { return readSaved(got, len(changes), fields) }, fields)
+	return written("write", got.body, func() (*WriteResult, bool) {
+		return readSaved(got, len(changes), addsFields, fields)
+	}, fields)
 }
 
 // written reads the answer to a write that was sent. A defect in the reader must not hide that the changes can be
@@ -242,8 +246,8 @@ func written[T any](op string, body []byte, read func() (T, bool), limits ...*li
 	return got, nil
 }
 
-// readSaved reads the answer to a write with this number of changes.
-func readSaved(got answer, changes int, fields *limit) (*WriteResult, bool) {
+// readSaved reads the answer to a write with this number of changes. addsFields tells if one of them is an add_fields.
+func readSaved(got answer, changes int, addsFields bool, fields *limit) (*WriteResult, bool) {
 	var answer struct {
 		Committed   bool            `json:"committed"`
 		InsertedIDs json.RawMessage `json:"inserted_ids"`
@@ -273,10 +277,9 @@ func readSaved(got answer, changes int, fields *limit) (*WriteResult, bool) {
 		saved.Defaults, hasDefaults = list(answer.Defaults, newLimit("defaults", changes), records.defaults)
 	}
 	saved.InsertedIDs = ids
-	var hasFields, hasLinks bool
-	saved.AddedFields, hasFields = toldList(answer.AddedFields, isReplayed, fields, addedFieldReader(fields))
-	saved.SecondLinks, hasLinks = toldList(answer.SecondLinks, isReplayed, fields, readSecondLink)
-	return saved, hasIDs && hasTypes && hasDefaults && hasFields && hasLinks && hasUniqueNames(answer.Triggers)
+	var hasLists bool
+	saved.AddedFields, saved.SecondLinks, hasLists = readNewFields(answer.AddedFields, answer.SecondLinks, addsFields, fields)
+	return saved, hasIDs && hasTypes && hasDefaults && hasLists && hasUniqueNames(answer.Triggers)
 }
 
 // DryRun checks the changes and shows what they would do. It saves nothing. options can be nil.
@@ -287,6 +290,7 @@ func (c *Client) DryRun(
 	if err != nil {
 		return nil, err
 	}
+	addsFields := hasAddFields(changes)
 	got, err := c.postJSON(ctx, call{op: "dry run", path: "/v1/write", isRead: true}, request)
 	if err != nil {
 		return nil, err
@@ -308,9 +312,8 @@ func (c *Client) DryRun(
 	most, fields := newLimit("records", maxEntries), newFieldLimit()
 	reader, hasTypes := newRecordReader(answer.Types, fields)
 	records, ok := list(answer.Records, most, reader.dryChange)
-	added, hasFields := optionalList(answer.AddedFields, fields, addedFieldReader(fields))
-	links, hasLinks := optionalList(answer.SecondLinks, fields, readSecondLink)
-	if !ok || !hasTypes || !hasFields || !hasLinks || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
+	added, links, hasLists := readNewFields(answer.AddedFields, answer.SecondLinks, addsFields, fields)
+	if !ok || !hasTypes || !hasLists || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
 		return nil, wrongAnswer("dry run", got.body, most, fields)
 	}
 	return &DryRunResult{
@@ -393,14 +396,21 @@ func (c *Client) History(ctx context.Context, part HistoryRequest) (*History, er
 }
 
 // UploadFile saves a file in a record that exists. It returns the number of the change in the history,
-// as [WriteResult.Change].
-//
-// expected can have one value, which tells what the upload replaces: [ExpectFile] or [ExpectNoFile]. When the field has
-// another file, the server saves nothing, and the error is [ErrRecordChanged]. Without expected, the upload replaces each
-// file.
-func (c *Client) UploadFile(
-	ctx context.Context, place FilePlace, file NewFile, expected ...ExpectedFile,
+// as [WriteResult.Change]. It replaces each file that is there, see [Client.UploadFileExpecting].
+func (c *Client) UploadFile(ctx context.Context, place FilePlace, file NewFile) (int64, error) {
+	return c.upload(ctx, place, file, nil)
+}
+
+// UploadFileExpecting is [Client.UploadFile] for a field with this file: [ExpectFile] or [ExpectNoFile]. When the field
+// has another file, the server saves nothing, and the error is [ErrRecordChanged].
+func (c *Client) UploadFileExpecting(
+	ctx context.Context, place FilePlace, file NewFile, expected ExpectedFile,
 ) (int64, error) {
+	return c.upload(ctx, place, file, &expected)
+}
+
+// upload compares nothing when expected is nil.
+func (c *Client) upload(ctx context.Context, place FilePlace, file NewFile, expected *ExpectedFile) (int64, error) {
 	start := c.calls.set.now()
 	query, err := placeQuery(place)
 	if err != nil {
@@ -424,11 +434,8 @@ func (c *Client) UploadFile(
 		fileName: encodeFileName(file.Name), sends: kind, want: typeJSON, max: maxResponse, isFile: true,
 		start: start,
 	}
-	if len(expected) > 1 {
-		return 0, refuse("an upload can have one expected file")
-	}
-	for _, one := range expected {
-		if err := one.addTo(&upload); err != nil {
+	if expected != nil {
+		if err := expected.addTo(&upload); err != nil {
 			return 0, err
 		}
 	}

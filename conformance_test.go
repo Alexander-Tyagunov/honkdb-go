@@ -508,9 +508,9 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		}
 		switch {
 		case mode == "null" && hash == nil:
-			_, err = client.UploadFile(ctx, place, file, ExpectNoFile())
+			_, err = client.UploadFileExpecting(ctx, place, file, ExpectNoFile())
 		case mode == "sha256" && hash != nil:
-			_, err = client.UploadFile(ctx, place, file, ExpectFile(*hash))
+			_, err = client.UploadFileExpecting(ctx, place, file, ExpectFile(*hash))
 		case !isCompared && hash == nil:
 			_, err = client.UploadFile(ctx, place, file)
 		default:
@@ -690,6 +690,31 @@ func TestServer_Conformance(t *testing.T) {
 	})
 	t.Logf("conformance cases: %d found, %d run, %d passed, %d of them also with the methods of the client",
 		found, found, passed, byClient)
+}
+
+// TestConformanceCodes compares the codes after which a write saved nothing with x-known-codes in openapi.yaml. After
+// "internal", the server does not know what it saved.
+func TestConformanceCodes(t *testing.T) {
+	contract, err := os.ReadFile("conformance/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := strings.Cut(string(contract), "x-known-codes:\n")
+	codes := []string{}
+	for line := range strings.Lines(text) {
+		status, list, _ := strings.Cut(strings.TrimSpace(line), ": [")
+		list, isList := strings.CutSuffix(list, "]")
+		if !isList || !strings.HasPrefix(status, `"`) {
+			break
+		}
+		codes = append(codes, strings.Split(list, ", ")...)
+	}
+	want := append([]string{"internal"}, knownCodes...)
+	slices.Sort(codes)
+	slices.Sort(want)
+	if !slices.Equal(codes, want) {
+		t.Errorf("openapi.yaml has %v, and the client %v", codes, want)
+	}
 }
 
 // TestConformanceReads makes each call fail with an answer that asks for another try. The client can repeat only the calls

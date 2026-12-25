@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -63,7 +64,7 @@ func TestAddFields_Request(t *testing.T) {
 
 // TestAddFields_NobodyDecidesForThePerson looks at the bytes after a dry run, after a refusal and with write keys.
 func TestAddFields_NobodyDecidesForThePerson(t *testing.T) {
-	writes := 0
+	var writes atomic.Int32
 	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(body), "roles_can_use") {
@@ -76,12 +77,12 @@ func TestAddFields_NobodyDecidesForThePerson(t *testing.T) {
 			answerJSON(w, `{"committed":false,"dry_run":true,"more":0,"records":[],"added_fields":[`+
 				`{"collection":"notes","field":"note","filled":0,"visible_to_roles":true,"writable_by_roles":true}]}`)
 		default:
-			if writes++; writes == 1 {
+			if writes.Add(1) == 1 {
 				panic(http.ErrAbortHandler)
 			}
 			w.Header().Set("Lobster-Api-Version", "1")
 			w.WriteHeader(http.StatusConflict)
-			_, _ = io.WriteString(w, `{"error":{"code":"roles_can_use","message":"`+markValue+`","position":1}}`)
+			_, _ = io.WriteString(w, `{"error":{"code":"roles_can_use","message":"`+markValue+`","hint":"`+markToken+`","position":1}}`)
 		}
 	})
 	client := newClient(t, server.URL, WithWriteKeys(true))
@@ -94,11 +95,14 @@ func TestAddFields_NobodyDecidesForThePerson(t *testing.T) {
 	_, err = client.Write(t.Context(), changes, nil)
 	checkCode(t, "refused", err, ErrRolesCanUse, "roles_can_use")
 	checkError(t, "refused", err, ErrRequest)
-	if err == nil || !strings.HasSuffix(err.Error(), askPerson) || strings.Contains(err.Error(), "true") || err.(*Error).Position() != 1 {
+	// The text of the error is that of the client. The text of the server is only in its own methods.
+	var failed *Error
+	if !errors.As(err, &failed) || err.Error() != "lobsterdb: roles can use: write: status 409, code roles_can_use: "+askPerson ||
+		failed.Position() != 1 || failed.ServerMessage() != markValue || failed.ServerHint() != markToken {
 		t.Errorf("the error is %v", err)
 	}
-	if writes != 3 {
-		t.Errorf("%d writes were sent", writes)
+	if writes.Load() != 3 {
+		t.Errorf("%d writes were sent", writes.Load())
 	}
 }
 
@@ -112,13 +116,14 @@ func TestAddFields_Answers(t *testing.T) {
 	})
 	client := newClient(t, server.URL)
 	const dry, saved = `{"committed":false,"dry_run":true,"more":0,"records":[]`, `{"committed":true,"inserted_ids":["1"]`
+	changes := insertMark()
 	dryRun := func(members string) (*DryRunResult, error) {
 		answer = dry + members + "}"
-		return client.DryRun(t.Context(), insertMark(), nil)
+		return client.DryRun(t.Context(), changes, nil)
 	}
 	write := func(members string) (*WriteResult, error) {
 		answer = saved + members + "}"
-		return client.Write(t.Context(), insertMark(), nil)
+		return client.Write(t.Context(), changes, nil)
 	}
 	const field = `{"collection":"a","field":"b","filled":2`
 	for roles, want := range map[string]string{
@@ -126,11 +131,11 @@ func TestAddFields_Answers(t *testing.T) {
 		`,"visible_to_roles":[]`: "[] true, false true", `,"visible_to_roles":["r","s"]`: "[r s] true, true true",
 	} {
 		got, err := dryRun(`,"added_fields":[` + field + roles + `}]`)
-		if err != nil || len(got.AddedFields) != 1 {
+		if err != nil || len(got.AddedFields.list) != 1 {
 			t.Errorf("%s: %v", roles, err)
 			continue
 		}
-		added := got.AddedFields[0]
+		added := got.AddedFields.list[0]
 		names, hasNames := added.VisibleToRoles.Names()
 		isAny, isTold := added.VisibleToRoles.Any()
 		if text := fmt.Sprintf("%v %t, %t %t", names, hasNames, isAny, isTold); text != want || added.Filled != 2 ||
@@ -146,39 +151,48 @@ func TestAddFields_Answers(t *testing.T) {
 		}
 	}
 	const link = `{"collection":"a","field":"b","target":"c","use":"has(a.b)"}`
-	if got, err := dryRun(`,"second_links":[` + link + `]`); err != nil || !slices.Equal(got.SecondLinks, []SecondLink{{"a", "b", "c", "has(a.b)"}}) {
+	if got, err := dryRun(`,"second_links":[` + link + `]`); err != nil || !slices.Equal(got.SecondLinks.list, []SecondLink{{"a", "b", "c", "has(a.b)"}}) {
 		t.Errorf("second links: %v", err)
 	}
-	if got, err := dryRun(""); err != nil || got.AddedFields == nil || len(got.AddedFields) != 0 || got.SecondLinks == nil || len(got.SecondLinks) != 0 {
-		t.Errorf("empty lists: %v, %v", got, err)
-	}
 
-	// A list that is missing is empty after a write, and not told after a repeated one.
-	for _, isRepeated = range []bool{false, true} {
-		got, err := write("")
-		if err != nil {
-			t.Fatal(err)
+	// After an add_fields, an answer without added_fields tells nothing about the new fields.
+	show := func(fields ToldList[AddedField], links ToldList[SecondLink]) string {
+		first, isTold := fields.Get()
+		second, areTold := links.Get()
+		texts, err := json.Marshal([]any{fields, links})
+		if err != nil || isTold != (first != nil) || areTold != (second != nil) || (string(texts) == "[null,null]") == isTold {
+			t.Errorf("%s, %t %t, %v", texts, isTold, areTold, err)
 		}
-		fields, isTold := got.AddedFields.Get()
-		links, areTold := got.SecondLinks.Get()
-		if isTold == isRepeated || areTold == isRepeated || len(fields)+len(links) != 0 {
-			t.Errorf("repeated %t: told %t and %t", isRepeated, isTold, areTold)
+		return fmt.Sprintf("%d %t, %d %t", len(first), isTold, len(second), areTold)
+	}
+	const added, warned = `,"added_fields":[` + field + `}]`, `,"second_links":[` + link + `]`
+	raw := Operation("add_fields", map[string]any{"collection": "a", "fields": []any{}})
+	for _, test := range []struct {
+		name    string
+		changes []Change
+		members string
+		want    string
+	}{
+		{"insert", insertMark(), "", "0 true, 0 true"},
+		{"insert, both lists", insertMark(), added + warned, "1 true, 1 true"},
+		{"add_fields", []Change{addNote()}, "", "0 false, 0 false"},
+		{"raw add_fields", []Change{raw}, "", "0 false, 0 false"},
+		{"add_fields after another change", append(insertMark(), addNote()), "", "0 false, 0 false"},
+		{"add_fields, only a second link", []Change{addNote()}, warned, "0 false, 0 false"},
+		{"add_fields, no second link", []Change{addNote()}, added, "1 true, 0 true"},
+		{"add_fields, both lists", []Change{addNote()}, added + warned, "1 true, 1 true"},
+	} {
+		changes = test.changes
+		if got, err := dryRun(test.members); err != nil || show(got.AddedFields, got.SecondLinks) != test.want {
+			t.Errorf("dry run, %s: %v", test.name, err)
 		}
-		text, err := json.Marshal(got.AddedFields)
-		if want := map[bool]string{false: "[]", true: "null"}[isRepeated]; err != nil || string(text) != want {
-			t.Errorf("repeated %t: JSON %s, %v", isRepeated, text, err)
-		}
-		got, err = write(`,"added_fields":[` + field + `}],"second_links":[` + link + `]`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fields, isTold = got.AddedFields.Get()
-		links, areTold = got.SecondLinks.Get()
-		if !isTold || !areTold || len(fields) != 1 || len(links) != 1 {
-			t.Errorf("repeated %t: %v, %v", isRepeated, fields, links)
+		for _, isRepeated = range []bool{true, false} {
+			got, err := write(test.members)
+			if err != nil || show(got.AddedFields, got.SecondLinks) != test.want || got.Replayed != isRepeated {
+				t.Errorf("write, %s, repeated %t: %v", test.name, isRepeated, err)
+			}
 		}
 	}
-	isRepeated = false
 
 	for _, members := range []string{
 		`"added_fields":null`, `"added_fields":{}`, `"added_fields":[null]`, `"added_fields":[{}]`,
@@ -188,10 +202,12 @@ func TestAddFields_Answers(t *testing.T) {
 		`"added_fields":[` + field + `,"visible_to_roles":[1]}]`, `"added_fields":[` + field + `,"writable_by_roles":0}]`,
 		`"second_links":null`, `"second_links":[1]`, `"second_links":[{"collection":"a","field":"b","target":"c"}]`,
 	} {
-		_, err := dryRun("," + members)
-		checkError(t, members, err, ErrProtocol)
-		_, err = write("," + members)
-		checkError(t, members, err, ErrUnknownOutcome)
+		for _, changes = range [][]Change{insertMark(), {addNote()}} {
+			_, err := dryRun("," + members)
+			checkError(t, members, err, ErrProtocol)
+			_, err = write("," + members)
+			checkError(t, members, err, ErrUnknownOutcome)
+		}
 	}
 }
 
@@ -263,20 +279,20 @@ func TestServer_AddFields(t *testing.T) {
 	admin, writer := server.client(t, "http", "admin"), server.client(t, "http", "write")
 	change := AddFields("products", []map[string]any{{"name": "country", "type": "string"}}).Fill(Record{"country": "DE"})
 	dry, err := admin.DryRun(t.Context(), []Change{change}, nil)
-	if err != nil || len(dry.AddedFields) != 1 || len(dry.Other) != 0 {
+	if err != nil || len(dry.AddedFields.list) != 1 || len(dry.Other) != 0 {
 		t.Fatalf("dry run: %v, %v", dry, err)
 	}
-	if names, isTold := dry.AddedFields[0].VisibleToRoles.Names(); !isTold || !slices.Equal(names, []string{"sales"}) {
+	if names, isTold := dry.AddedFields.list[0].VisibleToRoles.Names(); !isTold || !slices.Equal(names, []string{"sales"}) {
 		t.Errorf("the roles are %v, %t", names, isTold)
 	}
 	dry, err = writer.DryRun(t.Context(), []Change{change}, nil)
-	if err != nil || len(dry.AddedFields) != 1 {
+	if err != nil || len(dry.AddedFields.list) != 1 {
 		t.Fatalf("dry run: %v, %v", dry, err)
 	}
-	if _, isTold := dry.AddedFields[0].WritableByRoles.Names(); isTold {
+	if _, isTold := dry.AddedFields.list[0].WritableByRoles.Names(); isTold {
 		t.Error("a token without the role admin got the names")
 	}
-	if isAny, isTold := dry.AddedFields[0].WritableByRoles.Any(); !isAny || !isTold {
+	if isAny, isTold := dry.AddedFields.list[0].WritableByRoles.Any(); !isAny || !isTold {
 		t.Errorf("a role can write: %t, %t", isAny, isTold)
 	}
 	_, err = writer.Write(t.Context(), []Change{change}, nil)

@@ -27,7 +27,7 @@ func encodeChange(change Change) (map[string]any, error) {
 		return nil, refuse("only an update or a delete can expect values")
 	}
 	_, hasFill := change.args["fill"].(Record)
-	if _, hasRoles := change.args["roles_can_use"].(rolesCanUse); (hasFill || hasRoles) && change.op != "add_fields" {
+	if _, hasRoles := change.args["roles_can_use"].(rolesCanUse); (hasFill || hasRoles) && change.op != opAddFields {
 		return nil, refuse("only AddFields can have Fill or RolesCanUse")
 	}
 	encoded := make(map[string]any, len(change.args)+1)
@@ -46,7 +46,7 @@ func encodeChange(change Change) (map[string]any, error) {
 		if name == "expected" && isEmpty(value) {
 			return nil, refuse("expected needs at least one value. Without a comparison, leave it out")
 		}
-		if name == "fill" && change.op == "add_fields" && hasWrongFill(value) {
+		if name == "fill" && change.op == opAddFields && hasWrongFill(value) {
 			return nil, refuse("fill needs at least one value, and no null. Without values, leave it out")
 		}
 		encoded[name] = value

@@ -140,7 +140,11 @@ func Example_addFields() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, field := range preview.AddedFields {
+	fields, areTold := preview.AddedFields.Get()
+	if !areTold {
+		log.Fatal("The server did not tell what the change does.")
+	}
+	for _, field := range fields {
 		roles, isTold := field.VisibleToRoles.Names()
 		fmt.Println(field.Field, field.Filled, roles, isTold)
 	}
@@ -165,7 +169,7 @@ func Example_replaceFile() {
 		log.Fatal(err)
 	}
 	paid := lobsterdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
-	_, err = db.UploadFile(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
+	_, err = db.UploadFileExpecting(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
 	if errors.Is(err, lobsterdb.ErrRecordChanged) {
 		log.Fatal("Another client changed the file. Read it again.")
 	}

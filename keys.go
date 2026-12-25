@@ -101,11 +101,9 @@ func (t *transport) readKeyLife(ctx context.Context) (time.Duration, *Error) {
 	got, _, failed := t.attempts(ctx, infoCall())
 	var life time.Duration
 	if failed == nil {
-		info, wrong := readInfo(got.body)
-		if wrong != nil {
-			return 0, wrong
+		if life, failed = keyLifeIn(got.body); failed != nil {
+			return 0, failed
 		}
-		life = info.KeyLife
 	} else if failed.Status != http.StatusForbidden && failed.Status != http.StatusNotFound {
 		return 0, failed
 	}

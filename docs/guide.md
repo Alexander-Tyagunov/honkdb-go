@@ -295,7 +295,8 @@ write can be saved twice.
   either, so stop the programs that write before you restore one.
 
 `saved.Replayed` is true when the answer is a repeated one. Such an answer has no `Defaults`, and the pointer to the id of
-a new record can be `nil`. `AddedFields` and `SecondLinks` are "not told", see [Add a field](#add-a-field).
+a new record can be `nil`. After an `AddFields`, `AddedFields` and `SecondLinks` are "not told", see
+[Add a field](#add-a-field).
 
 `ErrUnknownOutcome` stays possible, for example when all tries fail. **Look before you call `Write` again**, because a
 new call has a new key, so the server cannot know that it is the same write.
@@ -329,7 +330,11 @@ preview, err := db.DryRun(context.Background(), changes, nil)
 if err != nil {
 	log.Fatal(err)
 }
-for _, field := range preview.AddedFields {
+fields, areTold := preview.AddedFields.Get()
+if !areTold {
+	log.Fatal("The server did not tell what the change does.")
+}
+for _, field := range fields {
 	roles, isTold := field.VisibleToRoles.Names()
 	fmt.Println(field.Field, field.Filled, roles, isTold)
 }
@@ -367,9 +372,11 @@ server refuses one for a field of the type `json` or `file`.
 The last value is false when the server did not tell it. **Then a role can still have access.** So look at the last value
 before you use the first one.
 
-After a `Write`, `saved.AddedFields.Get()` and `saved.SecondLinks.Get()` return a list and if the server told it. A
-repeated answer does not tell the lists, see [Repeat a write safely](#repeat-a-write-safely). The write is saved, and the
-second value is false. This does not mean that no field was added. `Describe` shows the fields.
+After a `DryRun` and a `Write`, `AddedFields.Get()` and `SecondLinks.Get()` return a list and if the server told it. When
+the changes have an `AddFields` and the answer does not have the new fields, the second value is false for both lists.
+This is so for a repeated answer, see [Repeat a write safely](#repeat-a-write-safely). It is not an error: the write is
+saved, and `Describe` shows the fields. **It does not mean that no field was added**, and after a `DryRun` it does not
+mean that no role would see the field.
 
 `SecondLinks` is a warning. The collection now has two links to the same other collection, so `has()` in a query must name
 one of them. `Use` has the text for this, such as `has(orders.customer)`. Correct the queries that use `has()` with this
@@ -437,8 +444,8 @@ characters. The name goes into a header and not into the address, because a prox
 
 ### Replace only the file that you read
 
-Without a comparison, `UploadFile` replaces each file that is there. With `ExpectFile`, it replaces only the file with
-this hash. This example needs the record of the example before it:
+`UploadFile` replaces each file that is there. `UploadFileExpecting` with `ExpectFile` replaces only the file with this
+hash. This example needs the record of the example before it:
 
 ```go
 db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
@@ -452,7 +459,7 @@ if err != nil {
 	log.Fatal(err)
 }
 paid := lobsterdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
-_, err = db.UploadFile(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
+_, err = db.UploadFileExpecting(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
 if errors.Is(err, lobsterdb.ErrRecordChanged) {
 	log.Fatal("Another client changed the file. Read it again.")
 }

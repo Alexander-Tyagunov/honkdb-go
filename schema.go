@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 )
 
 // This file is about new fields in a collection that exists. The names can change until the API contract of the server
 // is final.
+
+const opAddFields = "add_fields"
 
 // rolesCanUse marks the member that [Change.RolesCanUse] adds.
 type rolesCanUse bool
@@ -20,7 +23,7 @@ func AddFields(collection string, fields []map[string]any) Change {
 	for i, field := range fields {
 		list[i] = field
 	}
-	return Change{"add_fields", map[string]any{"collection": collection, "fields": list}}
+	return Change{opAddFields, map[string]any{"collection": collection, "fields": list}}
 }
 
 // Fill returns the [AddFields] with values of new fields for all records that are there. Without it, they have null.
@@ -134,13 +137,21 @@ func (l ToldList[T]) MarshalJSON() ([]byte, error) {
 	return json.Marshal(l.list)
 }
 
-// toldList reads a list of an answer. Only a repeated answer can leave out a list that is not empty.
-func toldList[T any](raw []byte, isReplayed bool, most *limit, read func([]byte) (T, bool)) (ToldList[T], bool) {
-	if raw == nil && isReplayed {
-		return ToldList[T]{}, true
+func hasAddFields(changes []Change) bool {
+	return slices.ContainsFunc(changes, func(change Change) bool { return change.op == opAddFields })
+}
+
+// readNewFields reads added_fields and second_links of an answer. After an add_fields, an answer without added_fields
+// tells nothing about the new fields, so it does not tell either that there are no second links.
+func readNewFields(
+	added, links []byte, addsFields bool, most *limit,
+) (ToldList[AddedField], ToldList[SecondLink], bool) {
+	fields, hasFields := optionalList(added, most, addedFieldReader(most))
+	warnings, hasLinks := optionalList(links, most, readSecondLink)
+	if addsFields && added == nil {
+		return ToldList[AddedField]{}, ToldList[SecondLink]{}, hasLinks
 	}
-	all, ok := optionalList(raw, most, read)
-	return ToldList[T]{all, true}, ok
+	return ToldList[AddedField]{fields, true}, ToldList[SecondLink]{warnings, true}, hasFields && hasLinks
 }
 
 // optionalList reads a list that the server leaves out when it is empty.
