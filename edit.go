@@ -177,7 +177,8 @@ func stoppedEdit(ctx context.Context) error {
 // nothingSaved adds this fact to an error that does not tell it. Each earlier write of the edit had a certain answer.
 func nothingSaved(err error) error {
 	var failed *Error
-	if errors.As(err, &failed) && (failed.Kind == ErrTimeout || failed.Kind == ErrConnection) {
+	if errors.As(err, &failed) && (failed.Kind == ErrTimeout || failed.Kind == ErrConnection) &&
+		failed.reason != lookAtData {
 		if failed.reason != "" {
 			failed.reason += ", "
 		}

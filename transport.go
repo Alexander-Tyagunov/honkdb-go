@@ -80,8 +80,10 @@ type call struct {
 	body             []byte
 	sends, want      string
 	fileName         string
-	max              int64
-	isFile           bool
+	// fileHash is the hash of the file that an upload replaces, or empty.
+	fileHash string
+	max      int64
+	isFile   bool
 	// isRead: it changes nothing, so a lost answer is not an unknown outcome.
 	isRead bool
 	// canRepeat: the client can send it again itself.
@@ -255,6 +257,10 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 	if call.fileName != "" {
 		request.Header.Set("Lobster-File-Name", call.fileName)
 	}
+	if call.fileHash != "" {
+		// Not in the address, because a proxy can write that to its log.
+		request.Header.Set("Lobster-File-Expected", call.fileHash)
+	}
 	if !call.isPublic {
 		t.authorize(request.Header)
 	}
@@ -367,9 +373,9 @@ func refused(call call, response *http.Response, use *connUse) (answer, time.Dur
 	// these after it passed the request on.
 	savedNothing := false
 	if failed.Code != "" {
-		failed.reason = ""
 		savedNothing = status < 500 || status == http.StatusServiceUnavailable ||
 			status == http.StatusInsufficientStorage
+		failed.reason = failed.reasonOf(savedNothing && !call.isRead)
 	}
 	if !savedNothing && !call.isRead {
 		return answer{}, -1, unknown(failed)

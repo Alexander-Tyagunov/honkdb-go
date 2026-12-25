@@ -27,7 +27,7 @@ The examples work with the demo shop. `lobster demo shop.lobster` makes it, and 
 [page about the server](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#start) tells how to start
 a server with it.
 
-The four examples on this page are the inside of a function. They use these packages of Go: `context`, `errors`,
+The six examples on this page are the inside of a function. They use these packages of Go: `context`, `errors`,
 `fmt`, `log` and `os`. The name of the client is `lobsterdb`, from `github.com/Alexander-Tyagunov/lobsterdb-go`.
 
 ```go
@@ -86,6 +86,8 @@ The client sends an appointment with its seconds, such as `2027-05-03T09:00:00[E
 `Local`.
 
 For `in $name`, give a `[]any`, a `[]string` or a `[]int64`.
+
+A later server can have a type that this version does not know. Its value is a `json.RawMessage`, as the server sent it.
 
 A `json` value is the text that the database has. An object in it can have a name two times, and the client does not
 change this. Many programs, also `encoding/json`, then use only the last value.
@@ -183,7 +185,8 @@ lobsterdb.Update("items", 2, lobsterdb.Record{"quantity": 4}).Expect(lobsterdb.R
 
 When one of them is different now, `Write` saves nothing of the call, and the error is `ErrRecordChanged`. `Position()`
 is the number of the change. The client does not repeat the write. Read the record again before you decide. `nil` is for
-a field without a value.
+a field without a value. For a field of the type `file`, give the hash of the file, see
+[Replace only the file that you read](#replace-only-the-file-that-you-read).
 
 The client refuses `Expect` without a value, and an `Operation` whose `expected` is `nil`, `null` or empty. It sends
 nothing, and the error is `ErrRequest`. To write without a comparison, leave `expected` out.
@@ -240,6 +243,9 @@ the server does not tell the id. The server does this only when it repeats an ea
 operations that change the schema, and
 [Writes](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#writes) the others.
 
+`saved.Other` and `preview.Other` have the members of the answer that this version does not read, such as those of a later
+server.
+
 ### When the answer is lost
 
 After `ErrUnknownOutcome`, the changes can be saved or not. Look for something that only this write has, such as the
@@ -289,7 +295,7 @@ write can be saved twice.
   either, so stop the programs that write before you restore one.
 
 `saved.Replayed` is true when the answer is a repeated one. Such an answer has no `Defaults`, and the pointer to the id of
-a new record can be `nil`.
+a new record can be `nil`. `AddedFields` and `SecondLinks` are "not told", see [Add a field](#add-a-field).
 
 `ErrUnknownOutcome` stays possible, for example when all tries fail. **Look before you call `Write` again**, because a
 new call has a new key, so the server cannot know that it is the same write.
@@ -300,6 +306,84 @@ A write that is on its way can also arrive late, for example when a network hold
 The server keeps at most 200,000 keys for one token. With keys that it keeps for about 70 minutes, this is about 47
 writes in each second. After that, it answers `ErrBusy`. Put several changes into one write when you have more.
 For 70 minutes after a start of the server, the keys from before the start count too.
+
+## Add a field
+
+`AddFields` adds fields to a collection that has records. It needs a token with the role `write` or `admin`. A token with
+a role of the database cannot do it.
+
+**This example works only one time with each database**, because it adds the field `country` to `products`. Try it with
+the demo shop.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+// Warning: this adds a field to products, so it works one time with a database. Try it with the demo shop.
+country := lobsterdb.AddFields("products", []map[string]any{{"name": "country", "type": "string"}}).
+	Fill(lobsterdb.Record{"country": "DE"})
+changes := []lobsterdb.Change{country}
+preview, err := db.DryRun(context.Background(), changes, nil)
+if err != nil {
+	log.Fatal(err)
+}
+for _, field := range preview.AddedFields {
+	roles, isTold := field.VisibleToRoles.Names()
+	fmt.Println(field.Field, field.Filled, roles, isTold)
+}
+_, err = db.Write(context.Background(), changes, nil)
+if errors.Is(err, lobsterdb.ErrRolesCanUse) {
+	log.Fatal("Roles of the database would see or write the new field. Ask the person who decides about them.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+1. `DryRun` saves nothing. The example prints each new field, the number of records that get the value of `Fill`, and the
+   roles of the database that would see the field.
+2. `Write` adds the field. When a role of the database would see or write it, the server saves nothing, and the error is
+   `ErrRolesCanUse` with the code `roles_can_use`.
+3. A person looks at the roles and decides. After a yes, add `.RolesCanUse(true)` to the change and write again. The
+   client never adds this itself, also not after a dry run or after the error.
+
+A field has the members of a field in `create_collection`, such as `required`, `unique` and `default`, see
+[Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#make-a-collection).
+
+`Fill` gives one value to all records that are there. Without it, they have no value in the new field, so a `required`
+field needs `Fill` when the collection has records. The client refuses a `Fill` without a value or with a `nil`. The
+server refuses one for a field of the type `json` or `file`.
+
+`VisibleToRoles` and `WritableByRoles` have three forms:
+
+| The token | `Any()` | `Names()` |
+| --- | --- | --- |
+| has the role `admin` | if a role has access, and `true` | the names, and `true` |
+| has the role `write` | if a role has access, and `true` | `nil` and `false` |
+| gets no information, such as after a `Write` | `false` and `false` | `nil` and `false` |
+
+The last value is false when the server did not tell it. **Then a role can still have access.** So look at the last value
+before you use the first one.
+
+After a `Write`, `saved.AddedFields.Get()` and `saved.SecondLinks.Get()` return a list and if the server told it. A
+repeated answer does not tell the lists, see [Repeat a write safely](#repeat-a-write-safely). The write is saved, and the
+second value is false. This does not mean that no field was added. `Describe` shows the fields.
+
+`SecondLinks` is a warning. The collection now has two links to the same other collection, so `has()` in a query must name
+one of them. `Use` has the text for this, such as `has(orders.customer)`. Correct the queries that use `has()` with this
+collection.
+
+An earlier server does not know `add_fields` and refuses it with `ErrRequest`. `Info` tells what the server can do:
+
+```text
+info, err := db.Info(ctx)
+canAdd := err == nil && slices.Contains(info.SchemaChanges, "add_fields")
+```
+
+`Info` also has the version of the server, and in `KeyLife` how long it keeps the key of a write. The client does not call
+`Info` before `AddFields`.
 
 ## Files
 
@@ -351,6 +435,52 @@ use it as a path.
 `UploadFile` saves a file in a record that exists. It refuses a name that could be a path, and a name with invisible
 characters. The name goes into a header and not into the address, because a proxy can write addresses to its log.
 
+### Replace only the file that you read
+
+Without a comparison, `UploadFile` replaces each file that is there. With `ExpectFile`, it replaces only the file with
+this hash. This example needs the record of the example before it:
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+place := lobsterdb.FilePlace{Collection: "documents", ID: 1, Field: "scan"}
+read, err := db.DownloadFile(context.Background(), place)
+if err != nil {
+	log.Fatal(err)
+}
+paid := lobsterdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
+_, err = db.UploadFile(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
+if errors.Is(err, lobsterdb.ErrRecordChanged) {
+	log.Fatal("Another client changed the file. Read it again.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+- `ExpectNoFile()` is for a field without a file. When a file is there, the server saves nothing.
+- When another file is there, the error is `ErrRecordChanged`, and nothing was saved.
+- After `ErrUnknownOutcome`, the file can be saved or not. The client never sends an upload again. Download the file and
+  compare its hash.
+- The hash is the SHA-256 of the content, as 64 characters. A `FileInfo` in the result of a query has it too. The
+  comparison looks only at the content, and not at the name or the type of the file.
+- `SHA256` is empty when the server does not tell it. The client refuses an empty hash in `ExpectFile`, and sends nothing.
+- An earlier server does not know the comparison. It refuses the upload with `ErrRequest` and saves nothing.
+- **Keep a hash as private as the file.** A person who has the hash can check a guess of the content, such as each amount
+  in a short bill. The client sends it in a header and not in the address, and shows it in no error.
+
+`DownloadFile` compares the content with the hash that the server sends. When they are different, it returns no file, and
+the error is `ErrProtocol` with the code `file_hash_mismatch`.
+
+To remove a file only if it is the one that you read, use `Expect` with the hash:
+
+```text
+lobsterdb.Update("documents", 1, lobsterdb.Record{"scan": nil}).Expect(lobsterdb.Record{"scan": read.SHA256})
+```
+
 ## Errors
 
 Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
@@ -359,7 +489,8 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 | --- | --- |
 | `ErrConfig` | the address, the token or an option is not valid. Nothing was sent |
 | `ErrRequest` | the client or the server refused the input. Nothing was saved |
-| `ErrRecordChanged` | a record does not have the values that the write expects. Nothing was saved |
+| `ErrRolesCanUse` | roles of the database would see or write a new field, see [Add a field](#add-a-field). Nothing was saved. This error is also an `ErrRequest` |
+| `ErrRecordChanged` | a record does not have the values or the file that the write expects. Nothing was saved |
 | `ErrAuth` | the token is not valid, or its role does not permit the call |
 | `ErrConnection` | there is no connection, or it broke. A write was not sent |
 | `ErrTimeout` | there was no answer in time, or the context stopped the call. No write was saved |
@@ -368,10 +499,11 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 | `ErrProtocol` | the answer is not one of this API, or it is too large |
 | `ErrUnknownOutcome` | a write was sent, and there is no clear answer. **It can be saved** |
 
-- `Code` is the reason for programs, such as `not_unique`. Three codes come only from the client. `repeated_name` is for
+- `Code` is the reason for programs, such as `not_unique`. Four codes come only from the client. `repeated_name` is for
   an answer with an object that has a name two times, because two programs can read it in two ways. `answer_too_large`
   is for an answer over a [limit](#limits) of this client. `request_check_failed` is for an answer that has no proof
-  that it is for this request, see [Connection](#connection).
+  that it is for this request, see [Connection](#connection). `file_hash_mismatch` is for a download whose content does
+  not have the hash that the server sent.
 - `RequestID` finds the call in the log of the server.
 - `Position()` is the number of the change, and `Span()` is the wrong part of the query.
 - The text of an error has no value, no token and no address.
@@ -380,6 +512,10 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 
 After a write, only an answer of the server itself with a code tells that nothing was saved. Each other answer, such as
 a `503` of a proxy, is `ErrUnknownOutcome`.
+
+A later server can send a code that this version does not know. The kind then comes from the status, and `Code` has the
+code. After a write with such a code, it is not certain that nothing was saved. The text of the error tells this. Look at
+what is saved before you send the write again.
 
 A log with `fmt` or `log/slog` shows only a summary of a query, a record or a result, with two exceptions:
 
@@ -442,7 +578,7 @@ When a write needs more than 128 MiB or 30 s, the server saves nothing. The erro
 
 The client repeats a read at most two times: after a broken connection, and after the status 429 or 503 when the answer
 has the header `Retry-After`. It waits for the time in this header, at most 10 s, and never longer than the time of the
-call. The reads are `Describe`, `Query`, `History`, `DownloadFile`, `Health` and `Ready`. A busy server is an answer for
+call. The reads are `Info`, `Describe`, `Query`, `History`, `DownloadFile`, `Health` and `Ready`. A busy server is an answer for
 `Ready`, so this call does not wait for it. The client repeats no upload, no backup and no `DryRun`, and a write only
 with [`WithWriteKeys(true)`](#repeat-a-write-safely). `Edit` makes a new write after it has read the record again, and
 only when the server told that the earlier one saved nothing.
@@ -456,5 +592,5 @@ scripts/check.sh /path/to/go /path/to/lobster
 The first argument is the program `go`, and the second is the program `lobster`. The script downloads nothing. It runs
 the checks of the code and all tests, and fails when a test did not run.
 
-The four examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
+The six examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
 shop, and another one compares them with this page.

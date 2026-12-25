@@ -219,9 +219,16 @@ func decoderOf(name string) decoder {
 		})
 	case "file":
 		return func(raw []byte) (any, bool) {
-			var v FileInfo
+			var v struct {
+				Name string          `json:"name"`
+				Type string          `json:"type"`
+				Size int64           `json:"size"`
+				Hash json.RawMessage `json:"sha256"`
+			}
 			ok := readObject(raw, &v)
-			return v, ok && v.Name != "" && v.Size >= 0
+			hash, isText := readText(v.Hash)
+			isRight := v.Hash == nil || isText && isHash(hash)
+			return FileInfo{v.Name, v.Type, v.Size, hash}, ok && v.Name != "" && v.Size >= 0 && isRight
 		}
 	case "json":
 		// This is the text that a person or a program saved. It can have a name twice, and the caller gets it as it is.

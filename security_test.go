@@ -227,7 +227,11 @@ func TestSDK09_Tokens(t *testing.T) {
 func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 	// A new function must be looked at here: no option may turn a check off, and nothing may put a
 	// value into the text of a query.
-	want := strings.Fields(`Appointment.String Backup.Format Backup.LogValue Change.Expect Change.Format Change.LogValue Choice Client.Backup Client.Close Client.Describe
+	want := strings.Fields(`AddFields AddedField.Format AddedField.LogValue Change.Fill Change.RolesCanUse Client.Info ExpectFile
+		ExpectNoFile ExpectedFile.Format ExpectedFile.LogValue Info.Format Info.LogValue RoleAccess.Any RoleAccess.Format
+		RoleAccess.LogValue RoleAccess.MarshalJSON RoleAccess.Names SecondLink.Format SecondLink.LogValue ToldList.Format
+		ToldList.Get ToldList.LogValue ToldList.MarshalJSON
+		Appointment.String Backup.Format Backup.LogValue Change.Expect Change.Format Change.LogValue Choice Client.Backup Client.Close Client.Describe
 		Client.DownloadFile Client.DryRun Client.Edit Client.Format Client.Health Client.History Client.LogValue
 		Client.Query Client.Ready Client.UploadFile Client.Write Date.String Decimal.Rat Decimal.String
 		Defaults.Format Defaults.LogValue Delete DryRunResult.Format DryRunResult.LogValue Error.Error
@@ -260,6 +264,9 @@ func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 				owner := function.Recv.List[0].Type
 				if star, ok := owner.(*ast.StarExpr); ok {
 					owner = star.X
+				}
+				if generic, ok := owner.(*ast.IndexExpr); ok {
+					owner = generic.X
 				}
 				// Nobody else can call a method of a type with a small letter.
 				if !owner.(*ast.Ident).IsExported() {
@@ -391,8 +398,8 @@ func sources(t *testing.T) []string {
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 	want := strings.Fields(`.gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md LICENSE README.md SECURITY.md address.go
 		caller.go caller_test.go check_test.go client.go conformance_test.go conn.go contract_test.go decode.go docs/guide.md edit.go edit_server_test.go
-		edit_test.go encode.go errors.go example_test.go files.go go.mod held-tests.txt http_test.go ids_test.go keys.go
-		keys_server_test.go keys_test.go late_test.go limits_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go scripts/check.sh security_test.go
+		edit_test.go encode.go errors.go example_test.go files.go files_test.go go.mod held-tests.txt http_test.go ids_test.go info.go info_test.go keys.go
+		keys_server_test.go keys_test.go late_test.go limits_test.go names.go names_test.go params.go proxy_test.go records.go review_test.go schema.go schema_test.go scripts/check.sh security_test.go
 		server_test.go tls_test.go transport.go types.go values.go values_test.go view.go`)
 	// TestConformanceFiles looks at these: they are a copy, and their tokens are not real.
 	files := slices.DeleteFunc(sources(t), func(name string) bool { return strings.HasPrefix(name, "conformance/") })
@@ -451,5 +458,11 @@ func dataObjects() []any {
 		History{Changes: []HistoryEntry{{Reason: markValue}}}, HistoryEntry{Before: state},
 		Backup{File: markValue}, &Backup{File: markValue},
 		RecordView{map[string]viewValue{"a": {"string", markValue}}}, insertMark()[0].Expect(Record{"a": markValue}),
+		FileInfo{SHA256: markValue}, File{SHA256: markValue}, ExpectFile(markValue), struct{ e ExpectedFile }{ExpectFile(markValue)},
+		AddFields(markValue, []map[string]any{{"name": markValue}}).Fill(Record{"a": markValue}),
+		AddedField{Field: markValue, VisibleToRoles: RoleAccess{true, true, true, []string{markValue}}},
+		RoleAccess{true, true, true, []string{markValue}}, SecondLink{Use: markValue}, Info{Version: markValue},
+		ToldList[SecondLink]{[]SecondLink{{Use: markValue}}, true},
+		WriteResult{Other: map[string]json.RawMessage{"a": raw}}, DryRunResult{Other: map[string]json.RawMessage{"a": raw}},
 	}
 }

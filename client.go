@@ -252,6 +252,8 @@ func readSaved(got answer, changes int, fields *limit) (*WriteResult, bool) {
 		Defaults    json.RawMessage `json:"defaults"`
 		IsComplete  *bool           `json:"defaults_complete"`
 		Triggers    json.RawMessage `json:"triggers"`
+		AddedFields json.RawMessage `json:"added_fields"`
+		SecondLinks json.RawMessage `json:"second_links"`
 	}
 	if decode("write", got.body, &answer) != nil || !answer.Committed || answer.Change < 0 {
 		return nil, false
@@ -259,6 +261,7 @@ func readSaved(got answer, changes int, fields *limit) (*WriteResult, bool) {
 	saved := &WriteResult{
 		Change: answer.Change, Triggers: answer.Triggers, RequestID: got.requestID(),
 		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete, Replayed: isReplayed(got.header),
+		Other: otherMembers(got.body, &answer),
 	}
 	isReplayed := saved.Replayed
 	ids, hasIDs := list(answer.InsertedIDs, newLimit("ids", changes), readNewID(isReplayed))
@@ -270,7 +273,10 @@ func readSaved(got answer, changes int, fields *limit) (*WriteResult, bool) {
 		saved.Defaults, hasDefaults = list(answer.Defaults, newLimit("defaults", changes), records.defaults)
 	}
 	saved.InsertedIDs = ids
-	return saved, hasIDs && hasTypes && hasDefaults && hasUniqueNames(answer.Triggers)
+	var hasFields, hasLinks bool
+	saved.AddedFields, hasFields = toldList(answer.AddedFields, isReplayed, fields, addedFieldReader(fields))
+	saved.SecondLinks, hasLinks = toldList(answer.SecondLinks, isReplayed, fields, readSecondLink)
+	return saved, hasIDs && hasTypes && hasDefaults && hasFields && hasLinks && hasUniqueNames(answer.Triggers)
 }
 
 // DryRun checks the changes and shows what they would do. It saves nothing. options can be nil.
@@ -286,24 +292,30 @@ func (c *Client) DryRun(
 		return nil, err
 	}
 	var answer struct {
-		Committed bool            `json:"committed"`
-		DryRun    bool            `json:"dry_run"`
-		Types     json.RawMessage `json:"types"`
-		Records   json.RawMessage `json:"records"`
-		More      int64           `json:"more"`
-		Triggers  json.RawMessage `json:"triggers"`
+		Committed   bool            `json:"committed"`
+		DryRun      bool            `json:"dry_run"`
+		Types       json.RawMessage `json:"types"`
+		Records     json.RawMessage `json:"records"`
+		More        int64           `json:"more"`
+		Triggers    json.RawMessage `json:"triggers"`
+		AddedFields json.RawMessage `json:"added_fields"`
+		SecondLinks json.RawMessage `json:"second_links"`
 	}
 	if decode("dry run", got.body, &answer) != nil || answer.Committed || !answer.DryRun {
-		// This server perhaps does not know dry_run, and saved the changes.
+		// Without a clear word that this was a dry run, nothing shows that the changes were not saved.
 		return nil, unknown(wrongAnswer("dry run", got.body))
 	}
 	most, fields := newLimit("records", maxEntries), newFieldLimit()
 	reader, hasTypes := newRecordReader(answer.Types, fields)
 	records, ok := list(answer.Records, most, reader.dryChange)
-	if !ok || !hasTypes || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
+	added, hasFields := optionalList(answer.AddedFields, fields, addedFieldReader(fields))
+	links, hasLinks := optionalList(answer.SecondLinks, fields, readSecondLink)
+	if !ok || !hasTypes || !hasFields || !hasLinks || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
 		return nil, wrongAnswer("dry run", got.body, most, fields)
 	}
-	return &DryRunResult{records, answer.More, answer.Triggers, got.requestID()}, nil
+	return &DryRunResult{
+		records, answer.More, answer.Triggers, added, links, otherMembers(got.body, &answer), got.requestID(),
+	}, nil
 }
 
 func writeRequest(changes []Change, options *WriteOptions, isDryRun bool) (map[string]any, error) {
@@ -382,7 +394,13 @@ func (c *Client) History(ctx context.Context, part HistoryRequest) (*History, er
 
 // UploadFile saves a file in a record that exists. It returns the number of the change in the history,
 // as [WriteResult.Change].
-func (c *Client) UploadFile(ctx context.Context, place FilePlace, file NewFile) (int64, error) {
+//
+// expected can have one value, which tells what the upload replaces: [ExpectFile] or [ExpectNoFile]. When the field has
+// another file, the server saves nothing, and the error is [ErrRecordChanged]. Without expected, the upload replaces each
+// file.
+func (c *Client) UploadFile(
+	ctx context.Context, place FilePlace, file NewFile, expected ...ExpectedFile,
+) (int64, error) {
 	start := c.calls.set.now()
 	query, err := placeQuery(place)
 	if err != nil {
@@ -401,11 +419,20 @@ func (c *Client) UploadFile(ctx context.Context, place FilePlace, file NewFile) 
 			return 0, refuse("the media type is not valid")
 		}
 	}
-	answer, err := c.calls.do(ctx, call{
+	upload := call{
 		op: "upload", method: http.MethodPut, path: "/v1/file", query: query, body: file.Content,
 		fileName: encodeFileName(file.Name), sends: kind, want: typeJSON, max: maxResponse, isFile: true,
 		start: start,
-	})
+	}
+	if len(expected) > 1 {
+		return 0, refuse("an upload can have one expected file")
+	}
+	for _, one := range expected {
+		if err := one.addTo(&upload); err != nil {
+			return 0, err
+		}
+	}
+	answer, err := c.calls.do(ctx, upload)
 	if err != nil {
 		return 0, err
 	}
@@ -420,7 +447,8 @@ func (c *Client) UploadFile(ctx context.Context, place FilePlace, file NewFile) 
 }
 
 // DownloadFile returns the file of a record in memory. It saves nothing: choose the path yourself, and
-// do not make it from File.Name, which comes from the person who saved the file.
+// do not make it from File.Name, which comes from the person who saved the file. The client compares the content with the
+// hash that the server sends.
 func (c *Client) DownloadFile(ctx context.Context, place FilePlace) (*File, error) {
 	query, err := placeQuery(place)
 	if err != nil {
@@ -437,7 +465,11 @@ func (c *Client) DownloadFile(ctx context.Context, place FilePlace) (*File, erro
 	if err != nil || !isFileName(name) {
 		return nil, protocolError("download", "the answer has no valid file name")
 	}
-	return &File{name, answer.body, answer.requestID()}, nil
+	hash, failed := checkedHash(answer)
+	if failed != nil {
+		return nil, failed
+	}
+	return &File{name, answer.body, hash, answer.requestID()}, nil
 }
 
 func placeQuery(place FilePlace) (url.Values, error) {

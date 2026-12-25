@@ -125,3 +125,51 @@ func Example_files() {
 		log.Fatal(err)
 	}
 }
+
+func Example_addFields() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	// Warning: this adds a field to products, so it works one time with a database. Try it with the demo shop.
+	country := lobsterdb.AddFields("products", []map[string]any{{"name": "country", "type": "string"}}).
+		Fill(lobsterdb.Record{"country": "DE"})
+	changes := []lobsterdb.Change{country}
+	preview, err := db.DryRun(context.Background(), changes, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, field := range preview.AddedFields {
+		roles, isTold := field.VisibleToRoles.Names()
+		fmt.Println(field.Field, field.Filled, roles, isTold)
+	}
+	_, err = db.Write(context.Background(), changes, nil)
+	if errors.Is(err, lobsterdb.ErrRolesCanUse) {
+		log.Fatal("Roles of the database would see or write the new field. Ask the person who decides about them.")
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func Example_replaceFile() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	place := lobsterdb.FilePlace{Collection: "documents", ID: 1, Field: "scan"}
+	read, err := db.DownloadFile(context.Background(), place)
+	if err != nil {
+		log.Fatal(err)
+	}
+	paid := lobsterdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
+	_, err = db.UploadFile(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
+	if errors.Is(err, lobsterdb.ErrRecordChanged) {
+		log.Fatal("Another client changed the file. Read it again.")
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}

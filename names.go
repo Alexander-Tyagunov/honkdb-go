@@ -1,6 +1,7 @@
 package lobsterdb
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"reflect"
@@ -14,15 +15,20 @@ import (
 const (
 	codeRepeatedName = "repeated_name"
 	codeTooLarge     = "answer_too_large"
+	codeWrongFile    = "file_hash_mismatch"
 )
+
+// askForLess is the advice for an answer over a limit, but not for a write.
+const askForLess = ". Ask for fewer rows, fields or entries"
 
 // maxNames is the most names in one object of an answer, because each one needs far more memory than its bytes.
 const maxNames = 10_000
 
 // apiNames are the names that the client reads in an answer.
-var apiNames = strings.Fields(`after at before by change changes code collection columns committed defaults
-	defaults_complete dry_run elapsed_us end error file hint id inserted_ids message more name plan position reason
-	record records rows scanned schema size start states stats triggers truncated type types undoes`)
+var apiNames = strings.Fields(`added_fields after at before by change changes code collection columns committed defaults
+	defaults_complete dry_run elapsed_us end error field file filled hint id idempotency inserted_ids message more name
+	plan position reason record records rows scanned schema schema_changes second_links seconds sha256 size start states
+	stats target triggers truncated type types undoes use version visible_to_roles writable_by_roles`)
 
 // names tells about the names in JSON.
 type names int
@@ -109,6 +115,24 @@ func isRaw(into any, name string) bool {
 	return false
 }
 
+// otherMembers returns the members of an answer that a struct does not have. decode has checked the answer.
+func otherMembers(body []byte, read any) map[string]json.RawMessage {
+	known := map[string]bool{}
+	fields := reflect.TypeOf(read).Elem()
+	for i := range fields.NumField() {
+		known[fields.Field(i).Tag.Get("json")] = true
+	}
+	other := map[string]json.RawMessage{}
+	members(body, func(name string, value []byte) bool {
+		if !known[name] {
+			// A copy, so that it does not hold the whole answer in memory.
+			other[name] = bytes.Clone(value)
+		}
+		return true
+	})
+	return other
+}
+
 // decode reads JSON. The error does not have a part of it.
 func decode(op string, body []byte, into any) error {
 	if !utf8.Valid(body) || !isShallow(body, maxAnswerDepth) || !readObject(body, into) {
@@ -139,7 +163,7 @@ func wrongAnswer(op string, body []byte, limits ...*limit) *Error {
 			failed.reason = "the answer has too many " + l.things + " for this client (limit " + withCommas(l.most) + ")"
 			// After a write, this advice would be wrong.
 			if op == "query" || op == "history" || op == "dry run" {
-				failed.reason += ". Ask for fewer rows, fields or entries"
+				failed.reason += askForLess
 			}
 			break
 		}

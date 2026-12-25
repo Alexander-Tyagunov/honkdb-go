@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"io"
 	mathrand "math/rand/v2"
 	"net/http"
@@ -99,15 +98,14 @@ func (t *transport) lead(ctx context.Context, read *infoRead) {
 // readKeyLife asks the server now, and keeps only a clear answer.
 func (t *transport) readKeyLife(ctx context.Context) (time.Duration, *Error) {
 	at := t.set.now()
-	got, _, failed := t.attempts(ctx, call{
-		op: "info", method: http.MethodGet, path: "/v1/info", want: typeJSON, max: maxResponse,
-		isRead: true, canRepeat: true,
-	})
+	got, _, failed := t.attempts(ctx, infoCall())
 	var life time.Duration
 	if failed == nil {
-		if life, failed = lifeOf(got.body); failed != nil {
-			return 0, failed
+		info, wrong := readInfo(got.body)
+		if wrong != nil {
+			return 0, wrong
 		}
+		life = info.KeyLife
 	} else if failed.Status != http.StatusForbidden && failed.Status != http.StatusNotFound {
 		return 0, failed
 	}
@@ -115,27 +113,6 @@ func (t *transport) readKeyLife(ctx context.Context) (time.Duration, *Error) {
 	defer t.keys.mu.Unlock()
 	t.keys.isKnown, t.keys.life, t.keys.at = true, life, at
 	return life, nil
-}
-
-// lifeOf returns 0 for a server without keys.
-func lifeOf(body []byte) (time.Duration, *Error) {
-	var info struct {
-		Keys json.RawMessage `json:"idempotency"`
-	}
-	if decode("info", body, &info) != nil {
-		return 0, wrongAnswer("info", body)
-	}
-	if info.Keys == nil || string(info.Keys) == "null" {
-		return 0, nil
-	}
-	var keys struct {
-		Seconds int64 `json:"seconds"`
-	}
-	const most = 365 * 24 * 60 * 60 // More than each real value, and far from the limit of a time.Duration.
-	if !readObject(info.Keys, &keys) || keys.Seconds <= 0 {
-		return 0, notLobster("info")
-	}
-	return time.Duration(min(keys.Seconds, most)) * time.Second, nil
 }
 
 // forget makes the next write ask the server again.

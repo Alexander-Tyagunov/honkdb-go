@@ -109,7 +109,7 @@ func TestDecodeEachType(t *testing.T) {
 	want := []any{
 		int64(math.MaxInt64), int64(2), 1e20, Decimal{"0.123456789"}, Decimal{"12.5"}, true, "a\n\u00fc", "b", Date{2026, 1, 31},
 		time.Date(2026, 1, 2, 2, 4, 5, 678901000, time.UTC), Appointment{"2027-05-03T09:00", "Europe/Paris"},
-		FileInfo{"a", "b", 3}, json.RawMessage(`{"x":1}`), json.RawMessage("[1]"),
+		FileInfo{"a", "b", 3, ""}, json.RawMessage(`{"x":1}`), json.RawMessage("[1]"),
 	}
 	if !reflect.DeepEqual(result.Rows[0], want) || !reflect.DeepEqual(result.Rows[1], make([]any, len(want))) {
 		t.Errorf("got %#v", result.Rows[0])

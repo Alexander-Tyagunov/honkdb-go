@@ -22,6 +22,7 @@ func TestSDK13_AnswersOverALimit(t *testing.T) {
 	change := func() error { _, err := client.History(t.Context(), HistoryRequest{Change: 1}); return err }
 	dryRun := func() error { _, err := client.DryRun(t.Context(), insertMark(), nil); return err }
 	write := func() error { _, err := client.Write(t.Context(), insertMark(), nil); return err }
+	info := func() error { _, err := client.Info(t.Context()); return err }
 	times := func(text string, count int) string { return strings.TrimSuffix(strings.Repeat(text+",", count), ",") }
 	table := func(columns, rows int) string {
 		return `{"columns":[` + times(`"a"`, columns) + `],"types":[` + times(`"int"`, columns) + `],"rows":[],"stats":{"rows":` +
@@ -57,6 +58,12 @@ func TestSDK13_AnswersOverALimit(t *testing.T) {
 		{"fields of a history", `{"more":0,"changes":[],` + fields + `}`, history, "field values for this client (limit 1,000,000)" + advice},
 		{"fields of a dry run", dry + `"records":[],` + fields + `}`, dryRun, "field values for this client (limit 1,000,000)" + advice},
 		{"fields of a write", saved + fields + `}`, write, "field values for this client (limit 1,000,000)"},
+		{"roles of a dry run", dry + `"records":[],"added_fields":[{"collection":"a","field":"b","filled":0,"visible_to_roles":[` +
+			times(`"r"`, 1_000_001) + `]}]}`, dryRun, "field values for this client (limit 1,000,000)" + advice},
+		{"schema changes", `{"version":"1","schema_changes":[` + times(`"a"`, 10_001) + `]}`, info,
+			"schema changes for this client (limit 10,000)"},
+		// Nothing shows that this was a dry run, so the program must look at the data and not ask for less.
+		{"names in a dry run after a write", dry + `"new":` + object + `}`, dryRun, "names in an object for this client (limit 10,000)"},
 		{"names after a write", saved + `"triggers":` + object + `}`, write, "names in an object for this client (limit 10,000)"},
 	} {
 		answer = test.answer

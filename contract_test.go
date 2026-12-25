@@ -32,7 +32,11 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 		{408, both, "request_timeout", ErrTimeout, ErrTimeout},
 		{409, both, "not_unique", ErrRequest, ErrRequest},
 		{409, both, "key_reused", ErrRequest, ErrRequest},
+		{409, both, "roles_can_use", ErrRolesCanUse, ErrRolesCanUse},
+		{400, both, "roles_can_use", ErrRequest, ErrRequest},
 		{409, both, "a_new_code", ErrRequest, ErrRequest},
+		{403, both, "a_new_code", ErrAuth, ErrAuth},
+		{503, both, "a_new_code", ErrBusy, ErrBusy},
 		{413, both, "request_too_large", ErrRequest, ErrRequest},
 		{421, both, "wrong_host", ErrRequest, ErrRequest},
 		{422, both, "query_timeout", ErrRequest, ErrRequest},
@@ -73,6 +77,11 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 			client := newClient(t, server.URL)
 			_, err := client.Write(t.Context(), insertMark(), nil)
 			checkError(t, "write", err, test.write)
+			// Only a code that the client knows tells that nothing was saved.
+			isNew := test.code == "a_new_code" && test.write != ErrUnknownOutcome
+			if strings.Contains(err.Error(), "Look at what is saved") != isNew || strings.Contains(err.Error(), "nothing was saved") {
+				t.Errorf("write: %v", err)
+			}
 			_, err = client.UploadFile(t.Context(), FilePlace{"c", 1, "f"}, NewFile{Name: "a"})
 			checkError(t, "upload", err, test.write)
 			_, err = client.Backup(t.Context())
@@ -294,6 +303,18 @@ func TestExamples(t *testing.T) {
 				answerJSON(w, savedAnswer)
 				break
 			}
+			if bytes.Contains(body, []byte("add_fields")) {
+				want = `{"changes":[{"collection":"products","fields":[{"name":"country","type":"string"}],"fill":{"country":"DE"},"op":"add_fields"}]`
+				if bytes.Contains(body, []byte(`"dry_run":true`)) {
+					want += `,"dry_run":true}`
+					answerJSON(w, `{"committed":false,"dry_run":true,"types":{},"more":0,"records":[],"added_fields":[{"collection":"products",`+
+						`"field":"country","filled":2,"visible_to_roles":[],"writable_by_roles":[]}]}`)
+					break
+				}
+				want += "}"
+				answerJSON(w, savedAnswer)
+				break
+			}
 			want = `{"changes":[{"collection":"products","op":"insert","record":{"name":"Lamp","price":"24.5"}},` +
 				`{"collection":"products","id":1,"op":"update","record":{"price":"24.5"}},` +
 				`{"collection":"items","id":1,"op":"delete"}],`
@@ -309,7 +330,14 @@ func TestExamples(t *testing.T) {
 			w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''a.txt")
 			w.Header().Set("Lobster-Api-Version", "1")
 			w.Header().Set("Content-Type", typeFile)
+			w.Header().Set("Lobster-File-Sha256", billHash)
 			_, _ = w.Write([]byte("24.50 EUR\n"))
+		case "PUT /v1/file?collection=documents&expected=sha256&field=scan&id=1":
+			want = "24.50 EUR\npaid\n"
+			if got := r.Header["Lobster-File-Expected"]; len(got) != 1 || got[0] != billHash {
+				t.Errorf("the example sent the hash %q", got)
+			}
+			answerJSON(w, `{"committed":true}`)
 		case "GET /v1/info": // Only when usesWriteKeys is true.
 			answerJSON(w, withoutKeys)
 		default:
@@ -319,5 +347,5 @@ func TestExamples(t *testing.T) {
 			t.Errorf("the example sent %s", body)
 		}
 	})
-	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\n")
+	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\ncountry 2 [] true\n")
 }
