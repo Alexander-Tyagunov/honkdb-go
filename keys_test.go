@@ -255,8 +255,9 @@ func TestKeys_ClearAnswers(t *testing.T) {
 	for step, kind := range map[string]Kind{
 		"error 400 invalid_input": ErrRequest, "error 409 key_reused": ErrRequest, "error 409 not_unique": ErrRequest,
 		"error 409 record_changed": ErrRecordChanged, "error 401 unauthorized": ErrAuth, "error 403 not_allowed": ErrAuth,
-		"error 429 busy": ErrBusy, "error 503 busy": ErrBusy, "error 507 full": ErrServer, "error 500 internal": ErrUnknownOutcome,
+		"error 429 busy": ErrBusy, "error 503 busy": ErrBusy, "error 507 disk_full": ErrServer, "error 500 internal": ErrUnknownOutcome,
 		"error 502 -": ErrUnknownOutcome, "error 307 other": ErrUnknownOutcome, "extra": ErrUnknownOutcome,
+		"error 409 some_later_code": ErrUnknownOutcome, "error 503 some_later_code": ErrUnknownOutcome,
 	} {
 		first := newKeyServer(t, withKeys, step)
 		_, err := writeMark(first.client())
@@ -271,6 +272,31 @@ func TestKeys_ClearAnswers(t *testing.T) {
 		_, err = writeMark(second.client())
 		checkOpen(t, "lost, "+step, err)
 		second.want("lost, "+step, 2, 2, 1)
+	}
+}
+
+// TestKeys_OtherMembers has answers with another form of a member that is not about keys. Only Info refuses them.
+func TestKeys_OtherMembers(t *testing.T) {
+	for _, members := range []string{
+		`"schema_changes":null`, `"schema_changes":"add_fields"`, `"schema_changes":[1,""]`, `"schema_changes":{"a":[]}`,
+		`"version":7`, `"version":null`, `"version":""`, `"version":{"a":1}`, `"name":[1]`, `"new":{"seconds":0}`,
+	} {
+		for keys, saved := range map[string]int{`"idempotency":{"seconds":3600,"new":[1]}`: 1, `"idempotency":null`: 2} {
+			info := "{" + members + "," + keys + "}"
+			server := newKeyServer(t, info, "", "")
+			client := server.client()
+			for range 2 {
+				if _, err := writeMark(client); err != nil {
+					t.Errorf("%s: %v", info, err)
+				}
+			}
+			if hasKey := server.writes[0].key != ""; hasKey != (saved == 1) {
+				t.Errorf("%s: a write has a key: %t", info, hasKey)
+			}
+			server.want(info, 1, 2, 2)
+			_, err := client.Info(t.Context())
+			checkError(t, info, err, ErrProtocol)
+		}
 	}
 }
 

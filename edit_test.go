@@ -84,6 +84,10 @@ func (s *editServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Lobster-Api-Version", "1")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, `{"error":{"code":"internal"}}`)
+	case "later code":
+		w.Header().Set("Lobster-Api-Version", "1")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"error":{"code":"some_later_code"}}`)
 	case "lost":
 		panic(http.ErrAbortHandler)
 	}
@@ -213,7 +217,7 @@ func TestExpectedOfAnOperation(t *testing.T) {
 // Without a clear answer to a write, the function never runs again, also when a later answer would be record_changed.
 func TestEdit_UnclearAnswers(t *testing.T) {
 	for _, step := range []string{
-		"lost", "failed", "changed without a version", "changed with a wrong check", "changed and cut",
+		"lost", "failed", "later code", "changed without a version", "changed with a wrong check", "changed and cut",
 	} {
 		for _, before := range [][]string{nil, {"changed"}, {"changed", "changed", "changed", "changed"}} {
 			server, runs := stockServer(append(slices.Clone(before), step, "changed", "saved")...), 0

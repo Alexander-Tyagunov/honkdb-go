@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,7 +17,10 @@ import (
 //	if errors.Is(err, lobsterdb.ErrUnknownOutcome) { ... }
 type Kind string
 
-// An error has exactly one of these kinds.
+// An error has exactly one of these kinds. One of the kind ErrRolesCanUse also matches ErrRequest.
+//
+// "Nothing was saved" is not certain after a write with a Code that this version of the client does not know. The text of
+// the error then says: look at what is saved.
 const (
 	// ErrConfig: an option, the address or the token is not valid.
 	ErrConfig Kind = "config"
@@ -28,8 +32,11 @@ const (
 	ErrAuth Kind = "auth"
 	// ErrRequest: the client or the server refused the input. Nothing was saved.
 	ErrRequest Kind = "request"
-	// ErrRecordChanged: a record no longer has the values that the write expects. Nothing was saved. Read the record
-	// again before you decide what to write.
+	// ErrRolesCanUse: roles of the database would see or write a new field. Nothing was saved. A person decides if they
+	// can, see [Change.RolesCanUse].
+	ErrRolesCanUse Kind = "roles can use"
+	// ErrRecordChanged: a record no longer has the values or the file that the write expects. Nothing was saved. Read the
+	// record again before you decide what to write.
 	ErrRecordChanged Kind = "record changed"
 	// ErrBusy: the server has no place for the call now.
 	ErrBusy Kind = "busy"
@@ -55,11 +62,11 @@ type Error struct {
 	// Status is the HTTP status, or 0 when no answer with an error is the reason.
 	Status int
 	// Code is the reason for programs, such as "not_unique". It is empty when the answer does not come
-	// from the API. The server can have codes that are not in its documentation yet. Three codes come only from
+	// from the API. The server can have codes that are not in its documentation yet. Four codes come only from
 	// the client: "repeated_name" is for an answer with an object that has a name twice, "answer_too_large" for an
-	// answer over a limit of this client, and "request_check_failed" for an answer that has no proof that it is for
-	// this request. [Client.Edit] also makes "record_not_found" itself, with the
-	// status 0, when its query finds no record.
+	// answer over a limit of this client, "request_check_failed" for an answer that has no proof that it is for
+	// this request, and "file_hash_mismatch" for a file whose content does not have the hash that the server sent.
+	// [Client.Edit] also makes "record_not_found" itself, with the status 0, when its query finds no record.
 	Code string
 	// RequestID finds the request in the log of the server. It can be empty.
 	RequestID string
@@ -103,10 +110,10 @@ func (e Error) Format(f fmt.State, _ rune) { hidden(f, e.summary()) }
 // LogValue hides the text of the server in log/slog.
 func (e Error) LogValue() slog.Value { return slog.StringValue(e.summary()) }
 
-// Is compares the kind.
+// Is compares the kind. ErrRolesCanUse is also an ErrRequest.
 func (e *Error) Is(target error) bool {
 	kind, ok := target.(Kind)
-	return ok && kind == e.Kind
+	return ok && (kind == e.Kind || kind == ErrRequest && e.Kind == ErrRolesCanUse)
 }
 
 // Unwrap returns [context.Canceled], [context.DeadlineExceeded] or nil. After a write was sent, it is nil: a
@@ -151,6 +158,8 @@ func notLobster(op string) *Error {
 // unknown makes an error of a write that was sent. It keeps the rest, such as the status, but not the cause.
 func unknown(e *Error) *Error {
 	e.Kind, e.cause = ErrUnknownOutcome, nil
+	// A dry run can end here too. The program must look at the data, and not ask for less.
+	e.reason = strings.TrimSuffix(e.reason, askForLess)
 	return e
 }
 
@@ -184,6 +193,8 @@ func (e *Error) addDetails(body []byte) *Error {
 	if read.Code == codeChanged && e.Status == http.StatusConflict {
 		// Its text could tell what the other client wrote, so only the position stays.
 		e.Kind, text = ErrRecordChanged, &serverText{position: text.position}
+	} else if read.Code == codeRoles && e.Status == http.StatusConflict {
+		e.Kind = ErrRolesCanUse
 	}
 	e.Code, e.details = read.Code, text
 	return e
@@ -191,8 +202,33 @@ func (e *Error) addDetails(body []byte) *Error {
 
 const (
 	codeChanged  = "record_changed"
+	codeInternal = "internal"
 	codeNotFound = "record_not_found"
+	codeRoles    = "roles_can_use"
 )
+
+// knownCodes are the codes in the API contract after which a write saved nothing. After a code of a
+// later server, the write can be saved.
+var knownCodes = strings.Fields(`backup_running broken_link busy check_failed cursor_expired disk_full forbidden id_exists
+	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed no_backup_dir not_allowed
+	not_found not_unique query_timeout query_too_large rate_limited record_changed record_not_found request_timeout
+	request_too_large required result_too_large roles_can_use unauthorized unknown_name write_too_large wrong_host`)
+
+const (
+	lookAtData = "this version of the client does not know the code. Look at what is saved before you send the write again"
+	askPerson  = "roles of the database would see or write the new field. A person decides if they can"
+)
+
+// reasonOf adds what the program should do after an error of the API.
+func (e *Error) reasonOf(isWrite bool) string {
+	switch {
+	case e.Kind == ErrRolesCanUse:
+		return askPerson
+	case isWrite && e.Code != codeInternal && !slices.Contains(knownCodes, e.Code):
+		return lookAtData
+	}
+	return ""
+}
 
 // isCode accepts only letters and _, because the code is in the text of an error.
 func isCode(text string) bool {

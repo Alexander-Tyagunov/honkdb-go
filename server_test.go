@@ -539,7 +539,8 @@ func TestServer_Examples(t *testing.T) {
 	before := rows()
 	quantity := readInt64(t, client, "items | where id = 2 | select quantity")
 	out := runExamples(t, address, token, "")
-	if after := rows(); out != "3\n1\n"+after || after == before || !strings.Contains(after, "Lamp 24.5\n") {
+	added := fmt.Sprintf("country %d [] true\n", readInt64(t, client, "products | agg count()"))
+	if after := rows(); out != "3\n1\n"+after+added || after == before || !strings.Contains(after, "Lamp 24.5\n") {
 		t.Errorf("the examples printed %s", out)
 	}
 	if now := readInt64(t, client, "items | where id = 2 | select quantity"); now != quantity+1 {
@@ -548,6 +549,10 @@ func TestServer_Examples(t *testing.T) {
 	result, err := client.Query(t.Context(), Query{Text: "items | where id = 1 | select id"})
 	if err != nil || len(result.Rows) != 0 {
 		t.Errorf("item 1 is still there: %v, %v", result, err)
+	}
+	file, err := client.DownloadFile(t.Context(), FilePlace{"documents", 1, "scan"})
+	if err != nil || string(file.Content) != "24.50 EUR\npaid\n" {
+		t.Errorf("the file is %v, %v", file, err)
 	}
 }
 
@@ -562,7 +567,7 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	}
 	program := strings.Replace(string(source), "package lobsterdb_test", "package main", 1)
 	program = strings.ReplaceAll(program, "127.0.0.1:7600", address)
-	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n}\n"
+	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n\tExample_addFields()\n\tExample_replaceFile()\n}\n"
 	module, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
@@ -650,7 +655,7 @@ func TestGuideQuotesTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for page, count := range map[string]int{"docs/guide.md": 4, "README.md": 1} {
+	for page, count := range map[string]int{"docs/guide.md": 6, "README.md": 1} {
 		text, err := os.ReadFile(page)
 		if err != nil {
 			t.Fatal(err)

@@ -303,10 +303,11 @@ func TestServer_NumbersOfJSON(t *testing.T) {
 	}
 }
 
-// TestServer_LevelsOfJSON imports a value with more levels than a request can have.
+// TestServer_LevelsOfJSON imports a value with more levels than one in a request can have, because the levels of the
+// request count there. TestSDK12_LevelsOfAnAnswer has the deeper values of records from an earlier version.
 func TestServer_LevelsOfJSON(t *testing.T) {
 	t.Parallel()
-	const levels = 125 // The import refuses a file with more.
+	const levels = 64 // The import refuses a value with more.
 	value := strings.Repeat("[", levels) + "1" + strings.Repeat("]", levels)
 	server := startServerAfter(t, func(s *realServer) {
 		file := filepath.Join(filepath.Dir(s.database), "deep.json")

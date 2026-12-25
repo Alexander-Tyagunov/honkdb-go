@@ -1,6 +1,8 @@
 package lobsterdb
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"mime"
 	"net/http"
@@ -52,6 +54,42 @@ func downloadName(header http.Header) string {
 		return ""
 	}
 	return name
+}
+
+// isHash accepts only the form of the server for a SHA-256.
+func isHash(text string) bool {
+	return len(text) == 2*sha256.Size && strings.Trim(text, "0123456789abcdef") == ""
+}
+
+// addTo puts the comparison into the call of an upload. The hash goes only into a header.
+func (e ExpectedFile) addTo(upload *call) error {
+	switch {
+	case e.isNone:
+		upload.query.Set("expected", "null")
+	case e.hash != nil && isHash(*e.hash):
+		upload.query.Set("expected", "sha256")
+		upload.fileHash = *e.hash
+	default:
+		return refuse("the expected file needs a SHA-256 of 64 small hexadecimal digits, or ExpectNoFile")
+	}
+	return nil
+}
+
+// checkedHash returns the hash in the header of a download, or nothing when there is no header.
+func checkedHash(got answer) (string, *Error) {
+	values := got.header["Lobster-File-Sha256"]
+	if len(values) == 0 {
+		return "", nil
+	}
+	if len(values) > 1 || !isHash(values[0]) {
+		return "", protocolError("download", "the answer has no valid hash of the file")
+	}
+	if hash := sha256.Sum256(got.body); hex.EncodeToString(hash[:]) != values[0] {
+		failed := protocolError("download", "the content of the file does not have the hash that the server sent")
+		failed.Code = codeWrongFile
+		return "", failed
+	}
+	return values[0], nil
 }
 
 // isMediaType accepts a type such as "text/plain; charset=utf-8".

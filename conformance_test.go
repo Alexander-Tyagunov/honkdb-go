@@ -479,7 +479,9 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		query := address.Query()
 		id, _ := strconv.ParseInt(query.Get("id"), 10, 64)
 		place := FilePlace{query.Get("collection"), id, query.Get("field")}
-		if len(query) != 3 || len(query["id"]) != 1 || !isRecordID(query.Get("id")) {
+		mode, isCompared := query.Get("expected"), len(query["expected"]) == 1
+		delete(query, "expected")
+		if len(query) != 3 || len(query["id"]) != 1 || !isRecordID(query.Get("id")) || isCompared && c.Method == "GET" {
 			return 0, nil, false
 		}
 		if c.Method == "GET" {
@@ -490,8 +492,11 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 			return 0, err, true
 		}
 		file := NewFile{Content: []byte(c.Parts[0].(string))}
+		var hash *string
 		for _, header := range c.Headers {
 			switch *header[0] {
+			case "Lobster-File-Expected":
+				hash = header[1]
 			case "Lobster-File-Name":
 				file.Name, _ = url.PathUnescape(*header[1])
 			case "Content-Type":
@@ -501,8 +506,20 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		if !isNewFileName(file.Name) {
 			return 0, nil, false
 		}
-		_, err = client.UploadFile(ctx, place, file)
+		switch {
+		case mode == "null" && hash == nil:
+			_, err = client.UploadFileExpecting(ctx, place, file, ExpectNoFile())
+		case mode == "sha256" && hash != nil:
+			_, err = client.UploadFileExpecting(ctx, place, file, ExpectFile(*hash))
+		case !isCompared && hash == nil:
+			_, err = client.UploadFile(ctx, place, file)
+		default:
+			return 0, nil, false
+		}
 		return 0, err, true
+	case "GET /v1/info":
+		_, err = client.Info(ctx)
+		return 0, err, len(c.Headers) == 0
 	}
 	return 0, nil, false
 }
@@ -551,6 +568,21 @@ func (c conformanceCase) hasEmptyExpected() bool {
 	return false
 }
 
+// isRefusedByClient tells about the other requests that the client refuses before the server can: a fill without a value
+// or with a null, and a hash of another form.
+func (c conformanceCase) isRefusedByClient() bool {
+	var body struct{ Changes []map[string]any }
+	_ = json.Unmarshal(c.JSON, &body)
+	for _, change := range body.Changes {
+		if fill, isGiven := change["fill"]; isGiven && hasWrongFill(fill) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(c.Headers, func(header [2]*string) bool {
+		return *header[0] == "Lobster-File-Expected" && !isHash(*header[1])
+	})
+}
+
 // clientProblem compares the result of the client with the answer that the case wants.
 func (c conformanceCase) clientProblem(rows int, err error) string {
 	var failed *Error
@@ -571,7 +603,8 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 	if failed == nil {
 		return "the client has no error"
 	}
-	isRefusal := c.Answer.Status == http.StatusBadRequest && c.Answer.Code == "" || c.hasWrongID() || c.hasEmptyExpected()
+	isRefusal := c.Answer.Status == http.StatusBadRequest && c.Answer.Code == "" || c.hasWrongID() || c.hasEmptyExpected() ||
+		c.isRefusedByClient()
 	if failed.Status == 0 && failed.Kind == ErrRequest && isRefusal {
 		return "" // The client refused the request itself and sent nothing.
 	}
@@ -579,8 +612,11 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 		return fmt.Sprintf("the client has the status %d and the code %q", failed.Status, failed.Code)
 	}
 	kind := kindOf(c.Answer.Status)
-	if c.Answer.Code == codeChanged {
+	switch c.Answer.Code {
+	case codeChanged:
 		kind = ErrRecordChanged
+	case codeRoles:
+		kind = ErrRolesCanUse
 	}
 	if !errors.Is(err, kind) {
 		return fmt.Sprintf("the client has the kind %v", failed.Kind)
@@ -656,6 +692,31 @@ func TestServer_Conformance(t *testing.T) {
 		found, found, passed, byClient)
 }
 
+// TestConformanceCodes compares the codes after which a write saved nothing with x-known-codes in openapi.yaml. After
+// "internal", the server does not know what it saved.
+func TestConformanceCodes(t *testing.T) {
+	contract, err := os.ReadFile("conformance/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := strings.Cut(string(contract), "x-known-codes:\n")
+	codes := []string{}
+	for line := range strings.Lines(text) {
+		status, list, _ := strings.Cut(strings.TrimSpace(line), ": [")
+		list, isList := strings.CutSuffix(list, "]")
+		if !isList || !strings.HasPrefix(status, `"`) {
+			break
+		}
+		codes = append(codes, strings.Split(list, ", ")...)
+	}
+	want := append([]string{codeInternal}, knownCodes...)
+	slices.Sort(codes)
+	slices.Sort(want)
+	if !slices.Equal(codes, want) {
+		t.Errorf("openapi.yaml has %v, and the client %v", codes, want)
+	}
+}
+
 // TestConformanceReads makes each call fail with an answer that asks for another try. The client can repeat only the calls
 // that openapi.yaml marks as x-read.
 func TestConformanceReads(t *testing.T) {
@@ -695,6 +756,7 @@ func TestConformanceReads(t *testing.T) {
 	client := newClient(t, server.URL)
 	ctx, place := t.Context(), FilePlace{"a", 1, "b"}
 	calls := map[string]func() error{
+		"info":     func() error { _, err := client.Info(ctx); return err },
 		"describe": func() error { _, err := client.Describe(ctx); return err },
 		"query":    func() error { _, err := client.Query(ctx, Query{Text: "a"}); return err },
 		"write":    func() error { _, err := client.Write(ctx, []Change{Delete("a", 1)}, nil); return err },
@@ -721,7 +783,7 @@ func TestConformanceReads(t *testing.T) {
 			repeated++
 		}
 	}
-	if repeated != 5 {
+	if repeated != 6 {
 		t.Errorf("the client repeated %d calls", repeated)
 	}
 }

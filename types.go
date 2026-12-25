@@ -133,10 +133,18 @@ func (r Record) Format(f fmt.State, _ rune) { hidden(f, r.summary()) }
 // LogValue hides the values in log/slog.
 func (r Record) LogValue() slog.Value { return slog.StringValue(r.summary()) }
 
-// Change is one operation of a write. Make it with [Insert], [Update], [Delete], [Undo] or [Operation].
+// Change is one operation of a write. Make it with [Insert], [Update], [Delete], [Undo], [AddFields] or [Operation].
 type Change struct {
 	op   string
 	args map[string]any
+}
+
+// with returns a copy that has one more member.
+func (c Change) with(name string, value any) Change {
+	args := make(map[string]any, len(c.args)+1)
+	maps.Copy(args, c.args)
+	args[name] = value
+	return Change{c.op, args}
 }
 
 func (c Change) summary() string { return "Change" }
@@ -164,13 +172,9 @@ func Delete(collection string, id int64) Change {
 
 // Expect returns the update or delete with the values that the program read before. When one of them is different
 // now, the server saves nothing of the write, and the error is [ErrRecordChanged]. values has at least one field,
-// and no file, json or computed one. nil is for a field without a value.
-func (c Change) Expect(values Record) Change {
-	args := make(map[string]any, len(c.args)+1)
-	maps.Copy(args, c.args)
-	args["expected"] = values
-	return Change{c.op, args}
-}
+// and no json or computed one. nil is for a field without a value. For a field of the type file, the value is the hash in
+// [FileInfo.SHA256].
+func (c Change) Expect(values Record) Change { return c.with("expected", values) }
 
 // Undo takes back an earlier change.
 func Undo(change int64) Change { return Change{"undo", map[string]any{"change": change}} }
@@ -208,9 +212,17 @@ type WriteResult struct {
 	AreDefaultsCut bool
 	// Triggers has the triggers that ran, as JSON.
 	Triggers json.RawMessage
+	// AddedFields has the new fields of [AddFields]. It is "not told" when the answer does not have them, such as a
+	// repeated one. The fields are saved then too.
+	AddedFields ToldList[AddedField]
+	// SecondLinks has a warning for each new field that is a second link to the same collection. It is "not told" when
+	// AddedFields is.
+	SecondLinks ToldList[SecondLink]
 	// Replayed is true when an earlier try of this call saved the changes, and its answer was lost. Then Defaults and
 	// Triggers are empty, also when the server added values or ran triggers. See [WithWriteKeys].
 	Replayed bool
+	// Other has the members of the answer that this version of the client does not read, as JSON.
+	Other map[string]json.RawMessage
 	// RequestID finds the call in the log of the server. When Replayed is true, it is that of the last try.
 	RequestID string
 }
@@ -247,6 +259,14 @@ type DryRunResult struct {
 	More int64
 	// Triggers has the triggers that ran, as JSON.
 	Triggers json.RawMessage
+	// AddedFields has the new fields of [AddFields], and which roles of the database would see or write them. It is
+	// "not told" when the answer does not have them.
+	AddedFields ToldList[AddedField]
+	// SecondLinks has a warning for each new field that is a second link to the same collection. It is "not told" when
+	// AddedFields is.
+	SecondLinks ToldList[SecondLink]
+	// Other has the members of the answer that this version of the client does not read, as JSON.
+	Other map[string]json.RawMessage
 	// RequestID finds the call in the log of the server.
 	RequestID string
 }
@@ -382,10 +402,34 @@ func (n NewFile) Format(f fmt.State, _ rune) { hidden(f, n.summary()) }
 // LogValue hides the name and the content in log/slog.
 func (n NewFile) LogValue() slog.Value { return slog.StringValue(n.summary()) }
 
+// ExpectedFile is the file that an upload replaces. Make it with [ExpectFile] or [ExpectNoFile].
+type ExpectedFile struct {
+	isNone bool
+	// It is behind a pointer, so fmt shows an address when this struct is a part of another one.
+	hash *string
+}
+
+// ExpectFile is for an upload over the file with this hash, from [File.SHA256] or [FileInfo.SHA256].
+func ExpectFile(sha256 string) ExpectedFile { return ExpectedFile{hash: &sha256} }
+
+// ExpectNoFile is for an upload into a field without a file.
+func ExpectNoFile() ExpectedFile { return ExpectedFile{isNone: true} }
+
+func (e ExpectedFile) summary() string { return "ExpectedFile" }
+
+// Format hides the hash.
+func (e ExpectedFile) Format(f fmt.State, _ rune) { hidden(f, e.summary()) }
+
+// LogValue hides the hash in log/slog.
+func (e ExpectedFile) LogValue() slog.Value { return slog.StringValue(e.summary()) }
+
 // File is a file from the database. Its name and content come from the person who saved it.
 type File struct {
 	Name    string
 	Content []byte
+	// SHA256 is the hash of Content, as 64 characters. The client has compared it with Content. It is empty when the
+	// server does not tell it. It is as private as the file: who has it can check a guess of the content.
+	SHA256 string
 	// RequestID finds the call in the log of the server.
 	RequestID string
 }
@@ -403,14 +447,17 @@ type FileInfo struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 	Size int64  `json:"size"`
+	// SHA256 is the hash of the content, as 64 characters. It is empty when the server does not tell it. It is as
+	// private as the file: who has it can check a guess of the content.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 func (i FileInfo) summary() string { return fmt.Sprintf("FileInfo(%d bytes)", i.Size) }
 
-// Format hides the name.
+// Format hides the name and the hash.
 func (i FileInfo) Format(f fmt.State, _ rune) { hidden(f, i.summary()) }
 
-// LogValue hides the name in log/slog.
+// LogValue hides the name and the hash in log/slog.
 func (i FileInfo) LogValue() slog.Value { return slog.StringValue(i.summary()) }
 
 // Backup is a complete copy of the database on the server.
