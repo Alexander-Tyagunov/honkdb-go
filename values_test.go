@@ -170,10 +170,10 @@ func FuzzRecords(f *testing.F) {
 		if !json.Valid(types) || !json.Valid(records) {
 			return
 		}
-		reader, ok := newRecordReader(types)
+		reader, ok := newRecordReader(types, newFieldLimit())
 		if ok {
-			_, _ = list(records, maxEntries, reader.change)
-			_, _ = list(records, maxEntries, reader.defaults)
+			_, _ = list(records, newLimit("records", maxEntries), reader.change)
+			_, _ = list(records, newLimit("records", maxEntries), reader.defaults)
 			_, _ = reader.entry("a", records)
 		}
 	})

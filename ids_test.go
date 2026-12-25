@@ -138,7 +138,7 @@ func TestLinksOfAnAnswer(t *testing.T) {
 	}
 	_, err = decodeResult([]byte(`{"columns":["a"],"types":["link t"],"rows":[["-1"]],"stats":{"rows":1,"truncated":false}}`))
 	checkError(t, "link -1", err, ErrProtocol)
-	reader, _ := newRecordReader([]byte(`{"t":{"l":"link t"}}`))
+	reader, _ := newRecordReader([]byte(`{"t":{"l":"link t"}}`), newFieldLimit())
 	for text, isGood := range map[string]bool{`"5"`: true, "null": true, `"0"`: false, `"05"`: false, `"-5"`: false} {
 		if _, ok := reader.state("t", []byte(`{"l":`+text+`}`)); ok != isGood {
 			t.Errorf("a record with the link %s: %t", text, ok)
@@ -245,7 +245,7 @@ func TestSDK12_LongNumbers(t *testing.T) {
 					t.Errorf("%s %s has another text", kind, name)
 				}
 			}
-			reader, ok := newRecordReader([]byte(`{"t":{"j":"json"}}`))
+			reader, ok := newRecordReader([]byte(`{"t":{"j":"json"}}`), newFieldLimit())
 			record, isRecord := reader.record("t", []byte(`{"j":`+value+`,"new":`+value+`}`))
 			if want := (Record{"j": json.RawMessage(value), "new": json.RawMessage(value)}); !ok || !isRecord || !reflect.DeepEqual(record, want) {
 				t.Errorf("the record with %s is different", name)

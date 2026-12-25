@@ -291,6 +291,10 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		return fail(-1, protocolError(call.op, "the answer has no length"))
 	}
 	tooLarge := protocolError(call.op, "the answer is too large")
+	if mebibytes := call.max >> 20; mebibytes > 0 {
+		tooLarge.Code = codeTooLarge
+		tooLarge.reason += " for this client (limit " + strconv.FormatInt(mebibytes, 10) + " MiB)"
+	}
 	if response.ContentLength > call.max {
 		return fail(-1, tooLarge)
 	}
