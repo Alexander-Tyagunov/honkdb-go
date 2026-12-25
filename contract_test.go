@@ -36,6 +36,7 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 		{413, both, "request_too_large", ErrRequest, ErrRequest},
 		{421, both, "wrong_host", ErrRequest, ErrRequest},
 		{422, both, "query_timeout", ErrRequest, ErrRequest},
+		{422, both, "write_too_large", ErrRequest, ErrRequest},
 		{429, both, "rate_limited", ErrBusy, ErrBusy},
 		{500, both, "internal", ErrUnknownOutcome, ErrServer},
 		{502, both, "a_new_code", ErrUnknownOutcome, ErrServer},

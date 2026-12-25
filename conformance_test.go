@@ -331,6 +331,15 @@ func (a caseAnswer) stable() caseAnswer {
 	return a
 }
 
+// withoutVersion is for the answers of two servers. Each server has another version of the schema for a role.
+func (c conformanceCase) withoutVersion(got caseAnswer) caseAnswer {
+	var body struct{ Version string }
+	if strings.HasPrefix(c.Path, "/v1/schema") && json.Unmarshal([]byte(got.body), &body) == nil && body.Version != "" {
+		got.body = strings.Replace(got.body, `"`+body.Version+`"`, `"$version"`, 1)
+	}
+	return got.stable()
+}
+
 // withoutID puts a mark in place of the id that the case sent. An error can repeat it.
 func (c conformanceCase) withoutID(got caseAnswer) caseAnswer {
 	var body struct{ Changes []struct{ ID any } }
@@ -614,7 +623,7 @@ func TestServer_Conformance(t *testing.T) {
 					if c.Answer.SameAs != "" && !reflect.DeepEqual(earlier[c.Answer.SameAs], same) {
 						wrong = append(wrong, "it is not the same as "+c.Answer.SameAs)
 					}
-					if other != nil && !reflect.DeepEqual(other.send(t, c).stable(), got.stable()) {
+					if other != nil && !reflect.DeepEqual(c.withoutVersion(other.send(t, c)), c.withoutVersion(got)) {
 						wrong = append(wrong, "hidden data changes the answer")
 					}
 					rows, err, isSent := second.callClient(t.Context(), c)
