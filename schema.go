@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"slices"
 )
 
 // This file is about new fields in a collection that exists. The names can change until the API contract of the server
@@ -135,10 +134,6 @@ func (l ToldList[T]) MarshalJSON() ([]byte, error) {
 		return []byte("null"), nil
 	}
 	return json.Marshal(l.list)
-}
-
-func hasAddFields(changes []Change) bool {
-	return slices.ContainsFunc(changes, func(change Change) bool { return change.op == opAddFields })
 }
 
 // readNewFields reads added_fields and second_links of an answer. After an add_fields, an answer without added_fields

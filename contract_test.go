@@ -34,6 +34,14 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 		{409, both, "key_reused", ErrRequest, ErrRequest},
 		{409, both, "roles_can_use", ErrRolesCanUse, ErrRolesCanUse},
 		{400, both, "roles_can_use", ErrRequest, ErrRequest},
+		{400, both, "same_name", ErrRequest, ErrRequest},
+		{403, both, "owner_only", ErrAuth, ErrAuth},
+		{409, both, "name_retired", ErrRequest, ErrRequest},
+		{422, both, "too_many_renames", ErrRequest, ErrRequest},
+		{409, both, "saved_answer_unavailable", ErrUnknownOutcome, ErrRequest}, // No try had a key.
+		{400, both, "internal", ErrUnknownOutcome, ErrRequest},
+		{503, both, "internal", ErrUnknownOutcome, ErrBusy},
+		{507, both, "internal", ErrUnknownOutcome, ErrServer},
 		{400, both, "some_later_code", ErrUnknownOutcome, ErrRequest},
 		{403, both, "some_later_code", ErrUnknownOutcome, ErrAuth},
 		{408, both, "some_later_code", ErrUnknownOutcome, ErrTimeout},
@@ -88,7 +96,7 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 				(failed.Code != test.code || failed.RequestID != fmt.Sprintf("%032x", 1)) {
 				t.Errorf("the code is %q, the request ID is %q", failed.Code, failed.RequestID)
 			}
-			isNew := test.code == "some_later_code"
+			isNew := test.code == "some_later_code" || test.code == codeSaved
 			if strings.Contains(err.Error(), "Look at what is saved") != isNew || strings.Contains(err.Error(), "nothing was saved") {
 				t.Errorf("write: %v", err)
 			}

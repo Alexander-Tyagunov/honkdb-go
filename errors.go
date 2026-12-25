@@ -48,6 +48,10 @@ const (
 	// the data before you send it again. Such an error matches no other kind, so a program that
 	// repeats after ErrTimeout does not repeat a write. It wraps no error.
 	ErrUnknownOutcome Kind = "unknown outcome"
+	// ErrSavedAnswerUnavailable: an earlier try of this call saved the write, but the server cannot show its answer any
+	// more, for example because the token has fewer rights now. Do not send the write again. Such an error matches no other
+	// kind. It comes only with [WithWriteKeys].
+	ErrSavedAnswerUnavailable Kind = "saved, answer unavailable"
 )
 
 // Error lets a Kind be the target of errors.Is.
@@ -205,17 +209,21 @@ const (
 	codeInternal = "internal"
 	codeNotFound = "record_not_found"
 	codeRoles    = "roles_can_use"
+	// codeSaved is not in knownCodes, because the write is saved. It counts only for a write with a key.
+	codeSaved = "saved_answer_unavailable"
 )
 
 // knownCodes are the codes in the API contract after which a write saved nothing. After a code of a
 // later server, the write can be saved.
 var knownCodes = strings.Fields(`backup_running broken_link busy check_failed cursor_expired disk_full forbidden id_exists
-	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed no_backup_dir not_allowed
-	not_found not_unique query_timeout query_too_large rate_limited record_changed record_not_found request_timeout
-	request_too_large required result_too_large roles_can_use unauthorized unknown_name write_too_large wrong_host`)
+	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed name_retired no_backup_dir
+	not_allowed not_found not_unique owner_only query_timeout query_too_large rate_limited record_changed record_not_found
+	request_timeout request_too_large required result_too_large roles_can_use same_name too_many_renames unauthorized
+	unknown_name write_too_large wrong_host`)
 
 const (
 	lookAtData = "this version of the client does not know the code. Look at what is saved before you send the write again"
+	isSaved    = "the write is saved, but its answer cannot be shown. Do not send it again"
 	askPerson  = "roles of the database would see or write the new field. A person decides if they can"
 )
 

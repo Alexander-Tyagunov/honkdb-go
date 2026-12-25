@@ -128,6 +128,7 @@ func (r *recordReader) entry(collection string, raw []byte) (HistoryEntry, bool)
 		After   json.RawMessage `json:"after"`
 		Types   json.RawMessage `json:"types"`
 		States  json.RawMessage `json:"states"`
+		Renamed json.RawMessage `json:"renamed"`
 	}
 	// The answer about one change is also an entry, and History reads its other members.
 	if !readObject(raw, &read) || read.Change <= 0 || read.At.IsZero() || read.Undoes < 0 ||
@@ -145,7 +146,9 @@ func (r *recordReader) entry(collection string, raw []byte) (HistoryEntry, bool)
 	if read.After != nil {
 		entry.After, isAfter = r.state(collection, read.After)
 	}
-	return entry, isBefore && isAfter
+	renamed, isList := toldTexts(read.Renamed, r.fields)
+	entry.Renamed = renamed
+	return entry, isBefore && isAfter && isList
 }
 
 // members gives each member of an object to visit, as items does for an array.

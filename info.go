@@ -14,7 +14,7 @@ import (
 type Info struct {
 	// Version is the version of the server, such as "0.2.0".
 	Version string
-	// SchemaChanges has the operations of a write that change the fields of a collection, such as "add_fields". It is
+	// SchemaChanges has the operations of a write that change the fields or the name of a collection, such as "add_fields". It is
 	// empty for a server without them. A later server can have names that this version of the client does not know.
 	SchemaChanges []string
 	// KeyLife is how long the server keeps the key of a write, see [WithWriteKeys]. It is 0 when the server keeps none.

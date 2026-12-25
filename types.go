@@ -133,7 +133,8 @@ func (r Record) Format(f fmt.State, _ rune) { hidden(f, r.summary()) }
 // LogValue hides the values in log/slog.
 func (r Record) LogValue() slog.Value { return slog.StringValue(r.summary()) }
 
-// Change is one operation of a write. Make it with [Insert], [Update], [Delete], [Undo], [AddFields] or [Operation].
+// Change is one operation of a write. Make it with [Insert], [Update], [Delete], [Undo], [AddFields],
+// [RenameField], [RenameCollection] or [Operation].
 type Change struct {
 	op   string
 	args map[string]any
@@ -218,6 +219,15 @@ type WriteResult struct {
 	// SecondLinks has a warning for each new field that is a second link to the same collection. It is "not told" when
 	// AddedFields is.
 	SecondLinks ToldList[SecondLink]
+	// Renamed has the new names of [RenameField] and [RenameCollection]. It is "not told" when the answer to them does not
+	// have it, and in a repeated answer. The new names are saved then too.
+	Renamed ToldList[Renamed]
+	// SchemaKept is true after an [Undo] of a change that also changed the schema: the records have their earlier values,
+	// and the schema stays as it is. It is nil in a repeated answer, which does not tell it.
+	SchemaKept *bool
+	// Note is there after the operations purge and remove_history. It is a text for the person who erases data, with the
+	// next steps: old copies and backups still have the data. It is empty when the server sent none.
+	Note string
 	// Replayed is true when an earlier try of this call saved the changes, and its answer was lost. Then Defaults and
 	// Triggers are empty, also when the server added values or ran triggers. See [WithWriteKeys].
 	Replayed bool
@@ -265,6 +275,18 @@ type DryRunResult struct {
 	// SecondLinks has a warning for each new field that is a second link to the same collection. It is "not told" when
 	// AddedFields is.
 	SecondLinks ToldList[SecondLink]
+	// Renamed has the new names of [RenameField] and [RenameCollection]. It is "not told" when the answer to them does not
+	// have it.
+	Renamed ToldList[Renamed]
+	// RolesChanged has the roles of the database that can show something else after the change. The server does not tell
+	// when there are none, and only a token with the role admin gets them.
+	RolesChanged ToldList[string]
+	// Outside, OlderVersions and ReuseRisk are texts for a person who renames. They tell what keeps the old name, that
+	// earlier versions of LobsterDB cannot open the database afterwards, and the risk of [Change.ReuseNames]. Each one is
+	// empty when the server sent none.
+	Outside, OlderVersions, ReuseRisk string
+	// SchemaKept is as in [WriteResult], but always told.
+	SchemaKept bool
 	// Other has the members of the answer that this version of the client does not read, as JSON.
 	Other map[string]json.RawMessage
 	// RequestID finds the call in the log of the server.
@@ -367,6 +389,9 @@ type HistoryEntry struct {
 	Records int64
 	// IsSchema is true when the change is one of the structure.
 	IsSchema bool
+	// Renamed has a text for each new name in the change, such as "renamed customers.phone to customers.mobile". Only a
+	// token with the role admin gets it.
+	Renamed ToldList[string]
 	// Before and After are only in the changes of one record.
 	Before, After State
 }
