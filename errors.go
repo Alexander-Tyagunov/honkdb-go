@@ -22,7 +22,7 @@ const (
 	ErrConfig Kind = "config"
 	// ErrConnection: there is no connection, or it broke.
 	ErrConnection Kind = "connection"
-	// ErrTimeout: there was no answer in time, or the caller stopped the call.
+	// ErrTimeout: there was no answer in time, or the caller stopped the call. No write was saved.
 	ErrTimeout Kind = "timeout"
 	// ErrAuth: the server does not accept the token, or its role does not permit the call.
 	ErrAuth Kind = "auth"

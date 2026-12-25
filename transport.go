@@ -92,6 +92,13 @@ type call struct {
 	key string
 	// isFresh: it needs a new connection.
 	isFresh bool
+	// start is the start of a call that can save something, or of the whole edit.
+	start moment
+	// isTooOld is a second limit for a repeat, or nil.
+	isTooOld func(now moment) bool
+	// isLate runs before the first byte of a call that can save something. When it returns true, nothing is sent.
+	// attempts makes it.
+	isLate func() bool
 }
 
 type answer struct {
@@ -112,11 +119,22 @@ func requestID(header http.Header) string {
 
 // do sends a call, and sends a read again after an error that can go away.
 func (t *transport) do(caller context.Context, call call) (answer, error) {
-	got, _, failed := t.attempts(caller, call)
+	got, _, failed := t.attempts(fromCaller(caller), call)
 	if failed != nil {
 		return got, failed
 	}
 	return got, nil
+}
+
+// isOver tells if a call that began at start must have ended. Timers can stop while the computer sleeps, so this looks at
+// two clocks. When that of the computer went back, only the steady one counts.
+func isOver(start moment, end time.Time, now moment) bool {
+	passed, _ := start.passed(now)
+	return passed >= end.Sub(start.steady)
+}
+
+func timeIsOver(op string) *Error {
+	return &Error{Kind: ErrTimeout, Op: op, reason: "the time is over", cause: context.DeadlineExceeded}
 }
 
 // attempts is do, and also returns again of the last try, as once does.
@@ -139,11 +157,19 @@ func (t *transport) attempts(caller context.Context, call call) (_ answer, again
 	if call.isFresh {
 		library = t.fresh
 	}
+	if !call.isRead {
+		call.isLate = func() bool {
+			now := t.set.now()
+			return isOver(call.start, end, now) || call.isTooOld != nil && call.isTooOld(now)
+		}
+		if call.isLate() {
+			return answer{}, -1, notSent(timeIsOver(call.op))
+		}
+	}
 	for attempt := 1; ; attempt++ {
 		// The library can take a free connection and send before it looks at the context.
-		if caller.Err() != nil {
-			stop(caller.Err())
-			_, failed := lost(ctx, call.op, nil)
+		if stopped := caller.Err(); stopped != nil {
+			failed := ended(call.op, stopped)
 			if attempt == 1 {
 				failed = notSent(failed)
 			}
@@ -175,13 +201,13 @@ func (t *transport) attempts(caller context.Context, call call) (_ answer, again
 // once sends a call one time. again is the least time before the next try, or negative when another
 // try cannot help.
 func (t *transport) once(ctx context.Context, call call, library *http.Transport) (
-	_ answer, again time.Duration, _ *Error,
+	got answer, again time.Duration, failed *Error,
 ) {
 	check, err := newCheck()
 	if err != nil {
 		return answer{}, -1, notSent(refuseConfig("the random source of this computer failed"))
 	}
-	use := &connUse{}
+	use := &connUse{isLate: call.isLate}
 	ctx = httptrace.WithClientTrace(ctx, use.trace())
 	// fail makes clear that a write that was sent can be saved.
 	fail := func(again time.Duration, err *Error) (answer, time.Duration, *Error) {
@@ -192,6 +218,12 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		}
 		return answer{}, again, err
 	}
+	// A defect must not hide that a write was sent. The value of the panic can have a part of the answer.
+	defer func() {
+		if !call.isRead && use.wasSent() && recover() != nil {
+			got, again, failed = fail(-1, protocolError(call.op, "the client failed with the answer"))
+		}
+	}()
 	late := func() (answer, time.Duration, *Error) {
 		use.close()
 		// The others are perhaps wrong in the same way.
@@ -228,6 +260,9 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 	}
 	// Not http.Client: it follows redirects, and its errors have the address with its query.
 	response, err := library.RoundTrip(request)
+	if err != nil && use.wasLate() {
+		return fail(-1, timeIsOver(call.op))
+	}
 	if err != nil {
 		return fail(lost(ctx, call.op, err))
 	}
@@ -373,16 +408,22 @@ func kindOf(status int) Kind {
 	}
 }
 
+const noAnswerInTime = "there is no answer in time"
+
+// ended makes the error for a context that ended with this error.
+func ended(op string, cause error) *Error {
+	reason := noAnswerInTime
+	if errors.Is(cause, context.Canceled) {
+		reason = "the caller stopped the call"
+	}
+	return &Error{Kind: ErrTimeout, Op: op, reason: reason, cause: cause}
+}
+
 // lost makes the error for a missing or broken answer. The text of an error of the library can have a
 // part of the answer or of the certificate, so it is not used.
 func lost(ctx context.Context, op string, err error) (again time.Duration, _ *Error) {
-	const late = "there is no answer in time"
 	if ctx.Err() != nil {
-		cause, reason := context.Cause(ctx), late
-		if errors.Is(cause, context.Canceled) {
-			reason = "the caller stopped the call"
-		}
-		return -1, &Error{Kind: ErrTimeout, Op: op, reason: reason, cause: cause}
+		return -1, ended(op, context.Cause(ctx))
 	}
 	failed := &Error{Kind: ErrConnection, Op: op, reason: "the connection failed"}
 	var certificate *tls.CertificateVerificationError
@@ -401,7 +442,7 @@ func lost(ctx context.Context, op string, err error) (again time.Duration, _ *Er
 	case errors.Is(err, syscall.ECONNREFUSED):
 		failed.reason = "no server listens at the address"
 	case errors.As(err, &slow) && slow.Timeout():
-		failed.Kind, failed.reason = ErrTimeout, late
+		failed.Kind, failed.reason = ErrTimeout, noAnswerInTime
 	}
 	return 0, failed
 }

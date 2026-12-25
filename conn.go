@@ -180,6 +180,9 @@ func (c *quietConn) hasUnread() bool {
 
 // connUse is the use of a connection for one request.
 type connUse struct {
+	// isLate is that of the call, or nil.
+	isLate func() bool
+
 	mu       sync.Mutex
 	conn     *quietConn
 	isSent   bool
@@ -187,6 +190,8 @@ type connUse struct {
 	// isKept: the answer is complete, and net/http keeps the connection.
 	isKept   bool
 	hasExtra bool
+	// isOver: isLate was true, so the connection was closed before the first byte.
+	isOver bool
 }
 
 func (u *connUse) trace() *httptrace.ClientTrace {
@@ -195,8 +200,17 @@ func (u *connUse) trace() *httptrace.ClientTrace {
 		GotConn: func(info httptrace.GotConnInfo) {
 			conn, _ := info.Conn.(*quietConn)
 			isReused := conn != nil && conn.take()
+			// The computer can sleep while a connection opens. net/http cannot write to a closed one.
+			isOver := u.isLate != nil && u.isLate()
+			if isOver {
+				_ = info.Conn.Close()
+			}
 			u.mu.Lock()
 			defer u.mu.Unlock()
+			if isOver {
+				u.isOver = true
+				return
+			}
 			u.conn, u.isSent, u.isReused, u.isKept, u.hasExtra = conn, true, isReused, false, false
 		},
 		// net/http calls this before it looks for more bytes, and before the caller sees the end of the body.
@@ -208,6 +222,12 @@ func (u *connUse) trace() *httptrace.ClientTrace {
 			}
 		},
 	}
+}
+
+func (u *connUse) wasLate() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.isOver
 }
 
 func (u *connUse) wasSent() bool {

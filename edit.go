@@ -29,8 +29,9 @@ const (
 // When change returns no fields, Edit writes nothing, and both the result and the error are nil.
 //
 // After 5 runs, the error is [ErrRecordChanged], and nothing was saved. This can happen when many clients change one
-// record. After [ErrUnknownOutcome], the change can be saved, and Edit does not call change again. The time limit of a
-// call is for all runs together. It does not stop change itself, but the context that change gets ends with it.
+// record. After [ErrUnknownOutcome], the change can be saved, or nothing was saved. Edit does not call change again. The
+// time limit of a call is for all runs together. It does not stop change itself, but the context that change gets ends
+// with it.
 //
 // fields cannot have a field of the type file or json, or a computed one. For a computed one, the server refuses the
 // write, and change has already run. options can be nil.
@@ -47,7 +48,7 @@ func (c *Client) Edit(
 		return nil, err
 	}
 	start := c.calls.set.now()
-	ctx, stop := context.WithTimeout(ctx, c.calls.set.call)
+	ctx, stop := context.WithTimeout(fromCaller(ctx), c.calls.set.call)
 	defer stop()
 	for run := 1; ; run++ {
 		record, expected, err := c.readForEdit(ctx, query, id, fields)
