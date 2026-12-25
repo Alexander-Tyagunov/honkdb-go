@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -218,6 +220,86 @@ func TestSDK12_LevelsOfAnAnswer(t *testing.T) {
 	}
 	if one, many := least(1), least(120); many > 5*one {
 		t.Errorf("one level needs %v, and 120 levels need %v", one, many)
+	}
+}
+
+// longNumbers have 1,000 digits, with those of the exponent, or a few more.
+var longNumbers = []string{
+	"-0." + strings.Repeat("9", 999) + "E-0400", "-0." + strings.Repeat("9", 996) + "E-400",
+	strings.Repeat("9", 1000), "-" + strings.Repeat("7", 1000), "1." + strings.Repeat("7", 996) + "e+308",
+	"1e-" + strings.Repeat("0", 996) + "400", "1e400", "1E+0400", "0e400", "1e-400", "1.50", "-0",
+	"18446744073709551617", strings.Repeat("9", 1001), "1e401",
+}
+
+func TestSDK12_LongNumbers(t *testing.T) {
+	for _, number := range longNumbers {
+		name := number[:min(len(number), 9)]
+		// The value alone, in a list, and deep in a json value.
+		for _, value := range []string{number, "[1," + number + "]", `{"a":[{"b":` + number + `,"` + number + `":[` + number + `]}]}`} {
+			for _, kind := range []string{"json", "new"} {
+				result, err := decodeResult(nestedResult(kind, 0, value))
+				if err != nil {
+					t.Fatalf("%s %s: %v", kind, name, err)
+				}
+				if got := string(result.Rows[0][0].(json.RawMessage)); got != value {
+					t.Errorf("%s %s has another text", kind, name)
+				}
+			}
+			reader, ok := newRecordReader([]byte(`{"t":{"j":"json"}}`))
+			record, isRecord := reader.record("t", []byte(`{"j":`+value+`,"new":`+value+`}`))
+			if want := (Record{"j": json.RawMessage(value), "new": json.RawMessage(value)}); !ok || !isRecord || !reflect.DeepEqual(record, want) {
+				t.Errorf("the record with %s is different", name)
+			}
+			sent, err := encodeChange(Insert("t", Record{"j": json.RawMessage(value)}))
+			if err != nil {
+				t.Fatalf("send %s: %v", name, err)
+			}
+			if text, err := json.Marshal(sent); err != nil || !strings.Contains(string(text), `"j":`+value+`}`) {
+				t.Errorf("%s was sent with another text: %v", name, err)
+			}
+		}
+		exact, ok := new(big.Rat).SetString(number)
+		if !ok || exact.Num().BitLen() > 5000 || exact.Denom().BitLen() > 5000 {
+			t.Errorf("%s needs much memory", name)
+		}
+		// A float is the nearest one, or a clear error.
+		var near float64
+		want, _ := exact.Float64()
+		if err := json.Unmarshal([]byte(number), &near); err != nil != math.IsInf(want, 0) || err == nil && near != want {
+			t.Errorf("%s as a float is %v, %v", name, near, err)
+		}
+	}
+	result, err := decodeResult(nestedResult("float", 0, longNumbers[0]))
+	if err != nil || result.Rows[0][0] != 0.0 {
+		t.Errorf("float: %v", err)
+	}
+	_, err = decodeResult(nestedResult("float", 0, "1e401"))
+	checkError(t, "a float that is too large", err, ErrProtocol)
+}
+
+// TestServer_NumbersOfJSON works with an older server, which rounds the numbers, and with a newer one, which keeps
+// their text.
+func TestServer_NumbersOfJSON(t *testing.T) {
+	t.Parallel()
+	client := startServer(t).client(t, "http", "admin")
+	fields := []any{map[string]any{"name": "more", "type": "json"}}
+	all := "[1.50,-0." + strings.Repeat("9", 996) + `E-400,[{"a":` + strings.Repeat("7", 300) + "}],1e-400]"
+	for _, change := range []Change{
+		Operation("create_collection", map[string]any{"collection": "things", "fields": fields}),
+		Insert("things", Record{"more": json.RawMessage(all)}),
+	} {
+		if _, err := client.Write(t.Context(), []Change{change}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := client.Query(t.Context(), Query{Text: "things | select more"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(result.Rows[0][0].(json.RawMessage))
+	t.Logf("the server keeps the text of a number: %t", got == all)
+	if got != all && !strings.HasPrefix(got, "[1.5,") {
+		t.Errorf("got %.60s", got)
 	}
 }
 
