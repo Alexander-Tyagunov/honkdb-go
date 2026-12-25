@@ -46,6 +46,7 @@ func (c *Client) Edit(
 	if err != nil {
 		return nil, err
 	}
+	start := c.calls.set.now()
 	ctx, stop := context.WithTimeout(ctx, c.calls.set.call)
 	defer stop()
 	for run := 1; ; run++ {
@@ -68,9 +69,8 @@ func (c *Client) Edit(
 		if ctx.Err() != nil {
 			return nil, stoppedEdit(ctx)
 		}
-		// Each run is a new write with a new body. A key for a safe write belongs here: a new one for each run. Only
-		// the same bytes, sent again after a lost answer, can have the same key.
-		saved, err := c.Write(ctx, []Change{Update(collection, id, values).Expect(expected)}, options)
+		// Each run is a new write with a new body, so it also gets a new key.
+		saved, err := c.write(ctx, []Change{Update(collection, id, values).Expect(expected)}, options, start)
 		if err == nil {
 			return saved, nil
 		}

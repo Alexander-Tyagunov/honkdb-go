@@ -526,6 +526,22 @@ func (c conformanceCase) hasWrongID() bool {
 	return false
 }
 
+// hasEmptyExpected tells if a write has an expected without a value. The client refuses it before the server can.
+func (c conformanceCase) hasEmptyExpected() bool {
+	var body struct{ Changes []map[string]any }
+	if json.Unmarshal(c.JSON, &body) != nil {
+		return false
+	}
+	for _, change := range body.Changes {
+		if expected, isGiven := change["expected"]; isGiven {
+			if values, ok := expected.(map[string]any); expected == nil || ok && len(values) == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // clientProblem compares the result of the client with the answer that the case wants.
 func (c conformanceCase) clientProblem(rows int, err error) string {
 	var failed *Error
@@ -546,7 +562,7 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 	if failed == nil {
 		return "the client has no error"
 	}
-	isRefusal := c.Answer.Status == http.StatusBadRequest && c.Answer.Code == "" || c.hasWrongID()
+	isRefusal := c.Answer.Status == http.StatusBadRequest && c.Answer.Code == "" || c.hasWrongID() || c.hasEmptyExpected()
 	if failed.Status == 0 && failed.Kind == ErrRequest && isRefusal {
 		return "" // The client refused the request itself and sent nothing.
 	}

@@ -3,6 +3,7 @@ package lobsterdb
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -433,4 +434,35 @@ func TestServer_EditRefusals(t *testing.T) {
 	_, err := client.Write(t.Context(), []Change{Delete("counters", 1).Expect(Record{"n": 6})}, nil)
 	checkChanged(t, err)
 	mustWrite(t, client, Delete("counters", 1).Expect(Record{"n": 5}))
+}
+
+// A program can give expected to Operation itself. An empty one would save without a comparison, so the client refuses it.
+func TestServer_ExpectedOfAnOperation(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	client := server.client(t, "http", "write")
+	mustWrite(t, client, collection("counters", "n", "int", "note", "string"), Insert("counters", Record{"n": 5}))
+	update := func(more map[string]any) error {
+		args := map[string]any{"collection": "counters", "id": 1, "record": Record{"n": 6}}
+		maps.Copy(args, more)
+		_, err := client.Write(t.Context(), []Change{Operation("update", args)}, nil)
+		return err
+	}
+	for name, expected := range noExpectedValues {
+		checkError(t, name, update(map[string]any{"expected": expected}), ErrRequest)
+		if n := readInt64(t, client, "counters | agg sum(n)"); n != 5 {
+			t.Fatalf("%s: saved without a comparison", name)
+		}
+	}
+	checkError(t, "another value", update(map[string]any{"expected": Record{"n": 4}}), ErrRecordChanged)
+	checkError(t, "null for a value", update(map[string]any{"expected": Record{"n": nil}}), ErrRecordChanged)
+	for name, more := range map[string]map[string]any{
+		"null for no value": {"expected": map[string]any{"note": nil}},
+		"null as JSON":      {"expected": json.RawMessage(`{"note": null}`)},
+		"not given":         nil,
+	} {
+		if err := update(more); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

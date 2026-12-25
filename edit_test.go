@@ -183,6 +183,33 @@ func TestExpect(t *testing.T) {
 	}
 }
 
+// noExpectedValues are the values of expected that compare nothing.
+var noExpectedValues = map[string]any{
+	"nil": nil, "nil Record": Record(nil), "empty Record": Record{}, "nil map": map[string]any(nil),
+	"empty map": map[string]any{}, "null": json.RawMessage("null"), "null with space": json.RawMessage(" null\n"),
+	"empty object": json.RawMessage("{}"), "empty object with space": json.RawMessage(" {\t} "),
+}
+
+func TestExpectedOfAnOperation(t *testing.T) {
+	server := stockServer("saved")
+	client := server.client(t)
+	for _, op := range []string{"update", "delete"} {
+		for name, expected := range noExpectedValues {
+			change := Operation(op, map[string]any{"collection": "products", "id": 7, "expected": expected})
+			_, err := client.Write(t.Context(), []Change{Delete("products", 1), change}, nil)
+			checkError(t, name, err, ErrRequest)
+			if err == nil || !strings.Contains(err.Error(), "change 2: expected needs at least one value") {
+				t.Errorf("%s: %v", name, err)
+			}
+			_, err = client.DryRun(t.Context(), []Change{change}, nil)
+			checkError(t, name, err, ErrRequest)
+		}
+	}
+	if _, writes := server.sent(); len(writes) != 0 {
+		t.Errorf("sent %d writes", len(writes))
+	}
+}
+
 // Without a clear answer to a write, the function never runs again, also when a later answer would be record_changed.
 func TestEdit_UnclearAnswers(t *testing.T) {
 	for _, step := range []string{

@@ -309,6 +309,8 @@ func TestExamples(t *testing.T) {
 			w.Header().Set("Lobster-Api-Version", "1")
 			w.Header().Set("Content-Type", typeFile)
 			_, _ = w.Write([]byte("24.50 EUR\n"))
+		case "GET /v1/info": // Only when usesWriteKeys is true.
+			answerJSON(w, withoutKeys)
 		default:
 			t.Errorf("%s %s", r.Method, r.URL)
 		}

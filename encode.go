@@ -1,6 +1,7 @@
 package lobsterdb
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -22,13 +23,8 @@ func encodeChange(change Change) (map[string]any, error) {
 	if change.op == "" {
 		return nil, refuse("it has no operation")
 	}
-	if values, ok := change.args["expected"].(Record); ok {
-		if change.op != "update" && change.op != "delete" {
-			return nil, refuse("only an update or a delete can expect values")
-		}
-		if len(values) == 0 {
-			return nil, refuse("Expect needs at least one value")
-		}
+	if _, ok := change.args["expected"].(Record); ok && change.op != "update" && change.op != "delete" {
+		return nil, refuse("only an update or a delete can expect values")
 	}
 	encoded := make(map[string]any, len(change.args)+1)
 	for name, value := range change.args {
@@ -43,10 +39,27 @@ func encodeChange(change Change) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if name == "expected" && isEmpty(value) {
+			return nil, refuse("expected needs at least one value. Without a comparison, leave it out")
+		}
 		encoded[name] = value
 	}
 	encoded["op"] = change.op
 	return encoded, nil
+}
+
+// isEmpty is for a value of encodeValue. It is true for null and for an object without members.
+func isEmpty(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		return len(v) == 0
+	case json.RawMessage:
+		text := string(bytes.Join(bytes.Fields(v), nil))
+		return text == "null" || text == "{}"
+	}
+	return false
 }
 
 // isIDToSend is for the number of a record or a change. A caller can give each value to [Operation].

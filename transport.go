@@ -42,6 +42,7 @@ type transport struct {
 	http      *http.Transport
 	// fresh opens a connection for each request.
 	fresh *http.Transport
+	keys  keySupport
 }
 
 func newTransport(scheme, host, token string, set settings) *transport {
@@ -87,6 +88,10 @@ type call struct {
 	canRepeat bool
 	// isPublic: it needs no token.
 	isPublic bool
+	// key is for a write that the server saves only one time.
+	key string
+	// isFresh: it needs a new connection.
+	isFresh bool
 }
 
 type answer struct {
@@ -107,6 +112,15 @@ func requestID(header http.Header) string {
 
 // do sends a call, and sends a read again after an error that can go away.
 func (t *transport) do(caller context.Context, call call) (answer, error) {
+	got, _, failed := t.attempts(caller, call)
+	if failed != nil {
+		return got, failed
+	}
+	return got, nil
+}
+
+// attempts is do, and also returns again of the last try, as once does.
+func (t *transport) attempts(caller context.Context, call call) (_ answer, again time.Duration, _ *Error) {
 	limit := t.set.call
 	if call.isFile {
 		limit = t.set.file
@@ -122,6 +136,9 @@ func (t *transport) do(caller context.Context, call call) (answer, error) {
 	defer cancel()
 	defer context.AfterFunc(caller, func() { stop(caller.Err()) })()
 	library := t.http
+	if call.isFresh {
+		library = t.fresh
+	}
 	for attempt := 1; ; attempt++ {
 		// The library can take a free connection and send before it looks at the context.
 		if caller.Err() != nil {
@@ -130,26 +147,26 @@ func (t *transport) do(caller context.Context, call call) (answer, error) {
 			if attempt == 1 {
 				failed = notSent(failed)
 			}
-			return answer{}, failed
+			return answer{}, -1, failed
 		}
 		got, again, failed := t.once(ctx, call, library)
 		if failed == nil {
-			return got, nil
+			return got, -1, nil
 		}
 		if again == onNewConnection && library != t.fresh {
 			library, again = t.fresh, 0
 		}
 		if !call.canRepeat || again < 0 || attempt == maxAttempts {
-			return answer{}, failed
+			return answer{}, again, failed
 		}
 		// Many clients of one busy server must not come back at the same moment.
 		delay := again + rand.N(firstDelay<<attempt)
 		if time.Until(end) <= delay {
-			return answer{}, failed
+			return answer{}, again, failed
 		}
 		select {
 		case <-ctx.Done():
-			return answer{}, failed
+			return answer{}, again, failed
 		case <-time.After(delay):
 		}
 	}
@@ -179,15 +196,23 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		use.close()
 		// The others are perhaps wrong in the same way.
 		t.http.CloseIdleConnections()
-		return fail(0, &Error{Kind: ErrConnection, Op: call.op, reason: "an answer to another request came"})
+		again := time.Duration(0)
+		if !call.isRead {
+			again = -1 // The answer had the right check value, so no write is sent again after it.
+		}
+		return fail(again, &Error{Kind: ErrConnection, Op: call.op, reason: "an answer to another request came"})
 	}
 	address := url.URL{Scheme: t.scheme, Host: t.host, Path: call.path, RawQuery: call.query.Encode()}
-	// The library sends a POST or a PUT again only when no byte of it went out. With a header
-	// Idempotency-Key, it would send each of them again. Read its rules before you add one.
+	// The library sends a POST or a PUT again only when no byte of it went out.
 	request, err := http.NewRequestWithContext(
 		ctx, call.method, address.String(), bytes.NewReader(call.body))
 	if err != nil {
 		return answer{}, -1, refuse("the request is not valid")
+	}
+	if call.key != "" {
+		// With this header and GetBody, the library would send the write again itself, without a look at the clocks.
+		request.Header.Set(keyHeader, call.key)
+		request.GetBody = nil
 	}
 	request.Header.Set("User-Agent", "lobsterdb-go")
 	request.Header.Set(checkHeader, check)
