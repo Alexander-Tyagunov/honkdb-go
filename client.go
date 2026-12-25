@@ -213,11 +213,11 @@ func (c *Client) write(
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := jsonCall(call{op: "write", path: "/v1/write"}, request)
+	prepared, err := jsonCall(call{op: "write", path: "/v1/write", start: start}, request)
 	if err != nil {
 		return nil, err
 	}
-	got, failed := c.calls.write(ctx, prepared, start)
+	got, failed := c.calls.write(ctx, prepared)
 	if failed != nil {
 		return nil, failed
 	}
@@ -380,6 +380,7 @@ func (c *Client) History(ctx context.Context, part HistoryRequest) (*History, er
 // UploadFile saves a file in a record that exists. It returns the number of the change in the history,
 // as [WriteResult.Change].
 func (c *Client) UploadFile(ctx context.Context, place FilePlace, file NewFile) (int64, error) {
+	start := c.calls.set.now()
 	query, err := placeQuery(place)
 	if err != nil {
 		return 0, err
@@ -400,6 +401,7 @@ func (c *Client) UploadFile(ctx context.Context, place FilePlace, file NewFile) 
 	answer, err := c.calls.do(ctx, call{
 		op: "upload", method: http.MethodPut, path: "/v1/file", query: query, body: file.Content,
 		fileName: encodeFileName(file.Name), sends: kind, want: typeJSON, max: maxResponse, isFile: true,
+		start: start,
 	})
 	if err != nil {
 		return 0, err
@@ -450,6 +452,7 @@ func placeQuery(place FilePlace) (url.Values, error) {
 func (c *Client) Backup(ctx context.Context) (*Backup, error) {
 	answer, err := c.calls.do(ctx, call{
 		op: "backup", method: http.MethodPost, path: "/v1/backup", want: typeJSON, max: maxResponse,
+		start: c.calls.set.now(),
 	})
 	if err != nil {
 		return nil, err

@@ -74,8 +74,7 @@ func (t *transport) keyLife(ctx context.Context) (time.Duration, *Error) {
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			_, failed := lost(ctx, "info", nil)
-			return 0, failed
+			return 0, ended("info", ctx.Err())
 		case <-read.done:
 		}
 		// The time limit of another call, or its caller, says nothing about this one.
@@ -156,24 +155,18 @@ func newKey() (string, error) {
 }
 
 // write sends a write. When the server keeps keys and the answer is lost, it sends the same bytes with the same key
-// again, and the server saves them only one time. start is the start of the call, or of the whole edit.
-func (t *transport) write(caller context.Context, call call, start moment) (answer, *Error) {
+// again, and the server saves them only one time.
+func (t *transport) write(caller context.Context, call call) (got answer, failed *Error) {
+	caller = fromCaller(caller)
 	if !t.set.writeKeys {
-		got, _, failed := t.attempts(caller, call)
+		got, _, failed = t.attempts(caller, call)
 		return got, failed
 	}
 	ctx, stop := context.WithTimeout(caller, t.set.call)
 	defer stop()
-	end, _ := ctx.Deadline()
-	// Timers can stop while the computer sleeps, so this also looks at the other clock. When that one went back, only
-	// the steady clock counts.
-	isLate := func() bool {
-		passed, _ := start.passed(t.set.now())
-		return passed >= end.Sub(start.steady)
-	}
-	late := &Error{Kind: ErrTimeout, Op: call.op, reason: "the time is over, nothing was sent", cause: context.DeadlineExceeded}
-	if isLate() {
-		return answer{}, late
+	// attempts looks at the time again before the first byte.
+	if end, _ := ctx.Deadline(); isOver(call.start, end, t.set.now()) {
+		return answer{}, notSent(timeIsOver(call.op))
 	}
 	life, failed := t.keyLife(ctx)
 	if failed != nil {
@@ -186,12 +179,15 @@ func (t *transport) write(caller context.Context, call call, start moment) (answ
 		}
 		call.key = key
 	}
-	if isLate() {
-		return answer{}, late
-	}
 	first := t.set.now()
 	// open is the first error after which the write can be saved. Then only a clear 200 is a success.
 	var open *Error
+	defer func() {
+		// A program can replace the random source. A panic in it before a later try must not hide the open write.
+		if open != nil && recover() != nil {
+			got, failed = answer{}, open
+		}
+	}()
 	for try := 1; ; try++ {
 		got, again, failed := t.attempts(ctx, call)
 		if failed == nil {
@@ -204,30 +200,38 @@ func (t *transport) write(caller context.Context, call call, start moment) (answ
 			t.keys.forget() // Another server can be behind the address now, one that does not know keys.
 		}
 		// An answer with a status had the right check value, so it is for this request.
-		if call.key == "" || failed.Status != 0 || again == -1 || try == maxAttempts ||
-			!t.canSendAgain(ctx, first, life, try) {
+		canRepeat := call.key != "" && failed.Status == 0 && again != -1 && try < maxAttempts
+		lifeNow := time.Duration(0)
+		if canRepeat {
+			lifeNow = t.keyLifeNow(ctx, try)
+		}
+		if lifeNow == 0 {
 			if open != nil {
 				return answer{}, open
 			}
 			return answer{}, failed
 		}
 		call.isFresh = true
+		// The time limit of the call also counts. This is a second limit, for a server that forgets keys early.
+		call.isTooOld = func(now moment) bool {
+			passed, isClear := first.passed(now)
+			return !isClear || passed > min(life, lifeNow)/2
+		}
 	}
 }
 
-// canSendAgain waits, asks the server if it still keeps keys, and then looks at the time.
-func (t *transport) canSendAgain(ctx context.Context, first moment, life time.Duration, try int) bool {
+// keyLifeNow waits, and then asks the server how long it keeps a key now. It returns 0 when no other try can follow.
+func (t *transport) keyLifeNow(ctx context.Context, try int) time.Duration {
 	select {
 	case <-ctx.Done():
-		return false
+		return 0
 	case <-time.After(mathrand.N(firstDelay << try)):
 	}
-	now, failed := t.readKeyLife(ctx)
-	if failed != nil || now == 0 {
-		return false
+	life, failed := t.readKeyLife(ctx)
+	if failed != nil || ctx.Err() != nil {
+		return 0
 	}
-	passed, isClear := first.passed(t.set.now())
-	return isClear && passed <= min(life, now)/2 && ctx.Err() == nil
+	return life
 }
 
 // writeNotSent makes the error of a write from that of the request before it.

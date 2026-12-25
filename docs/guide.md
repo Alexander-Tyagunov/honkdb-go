@@ -90,8 +90,17 @@ For `in $name`, give a `[]any`, a `[]string` or a `[]int64`.
 A `json` value is the text that the database has. An object in it can have a name two times, and the client does not
 change this. Many programs, also `encoding/json`, then use only the last value.
 
-In a `json` value that you save, the server keeps whole numbers from -2^63 to 2^64 - 1. It rounds each other number to a
-`float` of 64 bits. Send a number that must keep all its digits as a string.
+How the server keeps a number in a `json` value depends on its build. The version number does not tell, because two
+builds with the number 0.2.0 differ. To find out, save the number `1.50` in a `json` value and read it:
+
+- `1.50` comes back: the server keeps the text of each number. It can have 1,000 digits, with those of the exponent, and
+  an exponent from -400 to 400. The server refuses other numbers, and those above the largest `float` of 64 bits. It
+  still rounds a number in a default value of a field, and one in a file that you import.
+- `1.5` comes back: the server keeps whole numbers from -2^63 to 2^64 - 1. It rounds each other number to a `float` of
+  64 bits.
+
+With each server, a string keeps all its digits. The client gives you the text of a number as it is, without a limit of
+its own. Look at the exponent before you give the text to `math/big`, which can need much memory for a large one.
 
 ## Change a record
 
@@ -140,7 +149,8 @@ else outside the database. Do that after `Edit` has returned without an error.
 - An error of the function stops `Edit`. The caller gets this error as it is, and nothing is saved.
 - After the 5th time, the error is `ErrRecordChanged`, and nothing was saved. This can happen when many clients change
   one record. You can call `Edit` again.
-- After `ErrUnknownOutcome`, the change can be saved. `Edit` stops at once and does not call the function again.
+- After `ErrUnknownOutcome`, the change can be saved, or nothing was saved. `Edit` stops at once and does not call the
+  function again.
 - The time limit of a call is for all runs together. It does not stop your function, but the context that the function
   gets ends with it. After `ErrTimeout`, nothing was saved.
 - When there is no such record, or the token cannot read it, the code is `record_not_found`. `Status` is 0, because the
@@ -241,6 +251,11 @@ closes it at the same moment as the client sends a write, the result is `ErrUnkn
 This error wraps no other one. So `errors.Is` with `context.DeadlineExceeded` is false, and a helper that repeats
 after a timeout does not repeat the write.
 
+The computer can be asleep between your call and the first byte. So the client looks at two clocks, that of the
+computer and one that nobody can set, before it sends a write, a file or the request for a backup. When the time limit
+of the call is over on one of them, it sends nothing, and the error is `ErrTimeout`. When the clock of the computer
+went back, only the other one counts.
+
 ### Repeat a write safely
 
 By default, the client never sends a write again. With the option `WithWriteKeys(true)`, `Write` and `Edit` can do it
@@ -256,6 +271,9 @@ with this key, the server saves nothing and repeats its first answer.
 **Warning: LobsterDB 0.1.0 cannot open the database after the first write with a key.** Make a backup before you turn
 the option on, if you could need the earlier version again.
 
+Turn keys on only if the server's clock is kept right automatically. If the server's clock jumps forward, a repeated
+write can be saved twice.
+
 - The option helps when a connection breaks, or when a proxy hides the answer of the server. It does not help when the
   server is slow, because all tries together have the time limit of one call.
 - The client sends a write at most 3 times. It does not repeat an answer of the server itself, such as `not_unique`.
@@ -263,10 +281,9 @@ the option on, if you could need the earlier version again.
   10 minutes, and asks again before it repeats a write. When this request fails, the write is not sent.
 - When the server keeps no keys, the client writes without one and repeats nothing. This is so for an earlier server, for
   a database with the first file format, and when the token or a proxy does not permit `/v1/info`.
-- The client looks at two clocks, that of the computer and one that nobody can set. When more than half of the time that
-  the server keeps a key is over on one of them, it does not repeat the write. It does not do it either when the clock
-  of the computer went back. When the time of the call is over before the first try, it sends nothing, and the error is
-  `ErrTimeout`.
+- The client looks at the two clocks again before it repeats a write. It does not repeat it when the time limit of the
+  call is over on one of them, when more than half of the time that the server keeps a key is over, or when the clock of
+  the computer went back. Then the error is `ErrUnknownOutcome`.
 - All servers behind the address must be one LobsterDB with one database. Do not use the option with several copies of a
   database, because a copy does not know the keys of the others. A database from a backup does not have the later keys
   either, so stop the programs that write before you restore one.
@@ -277,8 +294,8 @@ a new record can be `nil`.
 `ErrUnknownOutcome` stays possible, for example when all tries fail. **Look before you call `Write` again**, because a
 new call has a new key, so the server cannot know that it is the same write.
 
-A write can also arrive late, for example after the computer was asleep. A key does not prevent this. `Edit` and
-`Expect` do: they do not replace newer data.
+A write that is on its way can also arrive late, for example when a network holds it back. A key does not prevent this.
+`Edit` and `Expect` do: they do not replace newer data.
 
 The server keeps at most 200,000 keys for one token. With keys that it keeps for about 70 minutes, this is about 47
 writes in each second. After that, it answers `ErrBusy`. Put several changes into one write when you have more.

@@ -360,22 +360,27 @@ func (c *keyClock) in(client *Client) *Client {
 }
 
 func TestKeys_ClocksBeforeAnotherTry(t *testing.T) {
-	const more, less = 1801 * time.Second, 1790 * time.Second
+	const more, less = 41 * time.Second, 30 * time.Second
 	for _, test := range []struct {
 		name         string
+		info         string
 		steady, wall time.Duration
 		isSentAgain  bool
 	}{
-		{"less than half", less, less, true},
-		{"only the steady clock", more, 0, false},
-		{"only the clock of the computer", 0, more, false},
-		{"the clock of the computer went back", 0, -time.Minute, false},
-		{"back, and the steady clock went on", time.Minute, -time.Hour, false},
+		{"in the limit of the call", withKeys, less, less, true},
+		{"only the steady clock", withKeys, more, 0, false},
+		{"only the clock of the computer", withKeys, 0, more, false},
+		{"the clock of the computer went back", withKeys, 0, -time.Minute, false},
+		{"back, and the steady clock went on", withKeys, less, -time.Hour, false},
+		// The server keeps a key for a shorter time than two calls.
+		{"less than half", `{"idempotency":{"seconds":70}}`, less, less, true},
+		{"more than half, steady clock", `{"idempotency":{"seconds":50}}`, less, 0, false},
+		{"more than half, clock of the computer", `{"idempotency":{"seconds":50}}`, 0, less, false},
 	} {
 		// The clock moves after the write, or after the later question about keys.
 		for _, place := range []string{"write", "question"} {
 			clock := &keyClock{}
-			server := newKeyServer(t, withKeys, "lost")
+			server := newKeyServer(t, test.info, "lost")
 			move := func() { clock.move(test.steady, test.wall) }
 			if place == "write" {
 				server.onWrite = sync.OnceFunc(move)
