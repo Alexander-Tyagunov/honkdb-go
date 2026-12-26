@@ -551,6 +551,129 @@ fmt.Printf("%d names do not fit\n", got.Column.Breaks)
 - The client refuses an empty name in `PatternField`. The server takes at most 20 texts with 64 KiB together, and a
   pattern with 1,000 bytes.
 
+## Schema
+
+`Schema` returns the collections, fields and rules as values for a program. `Describe` returns them as a text.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+schema, err := db.Schema(context.Background())
+if err != nil {
+	log.Fatal(err)
+}
+for _, collection := range schema.Collections {
+	if collection.Name != "customers" {
+		continue
+	}
+	for _, field := range collection.Fields {
+		fmt.Println(field.Name, field.Type)
+	}
+}
+```
+
+- **The schema has only what the token can see.** A name that is missing there can still be taken.
+- `Access` of a collection is `read` or `write`. Take each other text as no right to write.
+- `Count` is `nil` when a role shows only some of the records. `IsFiltered` is then true.
+- `History` is `nil` when the database keeps no history, and also when `IsHistoryTold` is false: the server does not tell
+  it to a role of the database. `Days` is `nil` when the history has no end.
+- `Default` is the JSON of the server. For a date, it can be the text `today()`.
+
+## Export
+
+`Export` gives all rows of a query from one moment, without the limit of `Query`. The client keeps one row in the memory.
+This part of the API is a draft, so the names can change.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+export, err := db.Export(context.Background(), lobsterdb.Query{Text: "customers | select id, name"})
+if err != nil {
+	log.Fatal(err)
+}
+defer export.Close()
+file, err := os.CreateTemp(".", "customers-*.part")
+if err != nil {
+	log.Fatal(err)
+}
+rows := csv.NewWriter(file)
+for row, err := range export.Rows() {
+	if err != nil {
+		log.Fatal(err) // Rows are missing. customers.csv does not change.
+	}
+	if err := rows.Write([]string{fmt.Sprint(row[0]), fmt.Sprint(row[1])}); err != nil {
+		log.Fatal(err)
+	}
+}
+rows.Flush()
+if err := errors.Join(rows.Error(), file.Close()); err != nil {
+	log.Fatal(err)
+}
+// Only here, all rows are in the file.
+if err := os.Rename(file.Name(), "customers.csv"); err != nil {
+	log.Fatal(err)
+}
+fmt.Println("customers.csv is complete")
+```
+
+**The rows are complete only when the loop ends without an error.** When you save them, wait for this end before you use
+them. The example writes to a temporary file and gives it the right name at the end. A connection that breaks, a missing
+row and an error of the server are an error in the last step of the loop.
+
+- `Columns` and `Types` are there before the loop. A row has the values of a row of `Query`.
+- The rows are for one loop. A second loop gets an error.
+- A loop that stops early closes the connection. Call `Close` for an export without a loop.
+- An export takes at most 11 minutes, with the work of your program between two rows. `WithTimeout` does not change this,
+  and a context can make it shorter. The server ends an export when the program takes no row for 30 s.
+- A token can have one export at a time. A second one waits 10 s, and then the error is `ErrBusy`.
+- The client refuses `MaxRows` in the query. Use `take` in its text.
+- The client repeats an export only before the first line of the answer. Later rows can be from another moment.
+
+## Load
+
+`Load` saves many inserts, updates and deletes in one transaction: all of them, or none. This needs a token with the role
+`write`. Labels and new collections in a load are a draft.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+// Warning: this adds an order. Try it with the demo shop.
+saved, err := db.Load(context.Background(), []lobsterdb.Change{
+	lobsterdb.Insert("orders", lobsterdb.Record{"customer": 1, "status": "new"}).Ref("first"),
+	lobsterdb.Insert("items", lobsterdb.Record{"order": lobsterdb.Ref("first"), "product": 1, "quantity": 3}),
+}, lobsterdb.LoadReason("import"))
+if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	log.Fatal("The load can be saved or not. Look before you send it again.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+_, isTold := saved.Refs.Get()
+fmt.Println(saved.Inserted, isTold)
+```
+
+- `Ref("first")` as a method gives a label to the new record of an insert. `lobsterdb.Ref("first")` as a value links to
+  this record. The insert with the label must come first.
+- `saved.Refs.Get()` returns the id of each label. A label without an id has a record that the token cannot read.
+- **When `isTold` is false, the load is saved. Do not send it again.** This happens when the server repeats the answer to a
+  load with a key. Then find the ids with a query, through a field that has a different value for each record.
+- `LoadCreate` makes a new collection in the same transaction. It takes the members of the operation `create_collection`.
+  The client refuses an empty definition.
+- `DryRunLoad` checks the load and saves nothing.
+- `Position()` of an error is the number of a line. The first change is in line 2.
+- A load has the time of a file. `LoadBytes` of `Info` is the most bytes that this server takes, and `RequestBytes` the
+  same for the other calls.
+- What [When the answer is lost](#when-the-answer-is-lost) says about a write is also true for a load.
+
 ## Files
 
 **This example works only one time with each database**, because it makes the collection `documents` first. It needs a
@@ -673,7 +796,7 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
   that it is for this request, see [Connection](#connection). `file_hash_mismatch` is for a download whose content does
   not have the hash that the server sent.
 - `RequestID` finds the call in the log of the server.
-- `Position()` is the number of the change, and `Span()` is the wrong part of the query.
+- `Position()` is the number of the change, or of the line in a [load](#load), and `Span()` is the wrong part of the query.
 - The text of an error has no value, no token and no address.
 - `ServerMessage()` and `ServerHint()` return the text of the server. It can have names of collections, fields and
   choices, and names from your request. Do not log it, and do not show it to other people.
@@ -719,17 +842,20 @@ slower.
 | --- | --- |
 | Time for a connection, and again for its TLS handshake | 5 s, or `WithConnectTimeout` |
 | Time for a call with its repetitions, and for all runs of `Edit` | 40 s, or `WithTimeout` |
-| Time for a call with a file | 150 s, or `WithTimeout` |
+| Time for a call with a file, and for a load | 150 s, or `WithTimeout` |
+| Time for an export | 11 minutes |
 | Connections | 64 |
 | Size of a request | 4 MiB, or 1 MiB on a server with less than 512 MiB of memory |
 | Records that one write reads and writes, counted by the server | 128 MiB |
 | Time in which the server starts the changes of one write | 30 s |
 | Size of a file | 25 MiB |
+| Size of a load | 256 MiB, or `LoadBytes` of `Info` |
+| Size of one row of an export | 9 MiB |
 | Size of an answer | 17 MiB |
 | Rows, columns and values in the answer to a query | 100,000, 10,000 and 4,000,000 |
 | Field values in the answer to a history, a write or a `DryRun`, with the types of the fields | 1,000,000 |
 | Entries of a history, notes of a `Recall`, and records of one change or a `DryRun` | 10,000 |
-| Names in one object of an answer, but not in a `json` value | 10,000 |
+| Names in one object of an answer, but not in a `json` value or the labels of a load | 10,000 |
 | Parameters of a query | 1,000 |
 | Values in the list of a parameter | 10,000 |
 | Runs of the function of `Edit` | 5 |
@@ -746,9 +872,10 @@ When a write needs more than 128 MiB or 30 s, the server saves nothing. The erro
 
 The client repeats a read at most two times: after a broken connection, and after the status 429 or 503 when the answer
 has the header `Retry-After`. It waits for the time in this header, at most 10 s, and never longer than the time of the
-call. The reads are `Info`, `Describe`, `Query`, `History`, `Recall`, `DownloadFile`, `Health` and `Ready`. A busy
-server is an answer for `Ready`, so this call does not wait for it. The client repeats no upload, no backup, no
-`Remember` and no `DryRun`, and a write only
+call. The reads are `Info`, `Schema`, `Describe`, `Query`, `History`, `Recall`, `DownloadFile`, `Health` and `Ready`. A busy
+server is an answer for `Ready`, so this call does not wait for it. It also
+repeats an [export](#export) that has not started. The client repeats no upload, no backup, no `Remember`, no `DryRun` and
+no `DryRunLoad`, and a write only
 with [`WithWriteKeys(true)`](#repeat-a-write-safely). `Edit` makes a new write after it has read the record again, and
 only when the server told that the earlier one saved nothing.
 
@@ -761,5 +888,5 @@ scripts/check.sh /path/to/go /path/to/lobster
 The first argument is the program `go`, and the second is the program `lobster`. The script downloads nothing. It runs
 the checks of the code and all tests, and fails when a test did not run.
 
-The six examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
+The examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
 shop, and another one compares them with this page.

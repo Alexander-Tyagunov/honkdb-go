@@ -71,7 +71,7 @@ func (s *keyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		step = s.steps[len(s.writes)]
 	}
 	key := r.Header.Get(keyHeader)
-	if len(r.Header[keyHeader]) > 1 || r.URL.Path != "/v1/write" {
+	if len(r.Header[keyHeader]) > 1 || r.URL.Path != "/v1/write" && r.URL.Path != "/v1/load" {
 		s.Errorf("%s with the keys %q", r.URL.Path, r.Header[keyHeader])
 	}
 	s.writes = append(s.writes, keyWrite{

@@ -2,6 +2,7 @@ package lobsterdb_test
 
 import (
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"log"
@@ -219,4 +220,80 @@ func Example_tryPattern() {
 		fmt.Println(text.Fits)
 	}
 	fmt.Printf("%d names do not fit\n", got.Column.Breaks)
+}
+
+func Example_schema() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	schema, err := db.Schema(context.Background())
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, collection := range schema.Collections {
+		if collection.Name != "customers" {
+			continue
+		}
+		for _, field := range collection.Fields {
+			fmt.Println(field.Name, field.Type)
+		}
+	}
+}
+
+func Example_export() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	export, err := db.Export(context.Background(), lobsterdb.Query{Text: "customers | select id, name"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer export.Close()
+	file, err := os.CreateTemp(".", "customers-*.part")
+	if err != nil {
+		log.Fatal(err)
+	}
+	rows := csv.NewWriter(file)
+	for row, err := range export.Rows() {
+		if err != nil {
+			log.Fatal(err) // Rows are missing. customers.csv does not change.
+		}
+		if err := rows.Write([]string{fmt.Sprint(row[0]), fmt.Sprint(row[1])}); err != nil {
+			log.Fatal(err)
+		}
+	}
+	rows.Flush()
+	if err := errors.Join(rows.Error(), file.Close()); err != nil {
+		log.Fatal(err)
+	}
+	// Only here, all rows are in the file.
+	if err := os.Rename(file.Name(), "customers.csv"); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("customers.csv is complete")
+}
+
+func Example_load() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	// Warning: this adds an order. Try it with the demo shop.
+	saved, err := db.Load(context.Background(), []lobsterdb.Change{
+		lobsterdb.Insert("orders", lobsterdb.Record{"customer": 1, "status": "new"}).Ref("first"),
+		lobsterdb.Insert("items", lobsterdb.Record{"order": lobsterdb.Ref("first"), "product": 1, "quantity": 3}),
+	}, lobsterdb.LoadReason("import"))
+	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+		log.Fatal("The load can be saved or not. Look before you send it again.")
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, isTold := saved.Refs.Get()
+	fmt.Println(saved.Inserted, isTold)
 }

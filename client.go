@@ -50,10 +50,10 @@ func (c *Client) Format(f fmt.State, _ rune) { hidden(f, "lobsterdb.Client") }
 func (c *Client) LogValue() slog.Value { return slog.StringValue("lobsterdb.Client") }
 
 type settings struct {
-	connect, call, file time.Duration
-	roots               *x509.CertPool
-	reuse, writeKeys    bool
-	now                 func() moment
+	connect, call, file, export time.Duration
+	roots                       *x509.CertPool
+	reuse, writeKeys            bool
+	now                         func() moment
 }
 
 // Option changes a setting of a new [Client].
@@ -129,7 +129,7 @@ func New(address, token string, options ...Option) (*Client, error) {
 		return nil, err
 	}
 	set := settings{
-		connect: connectTimeout, call: callTimeout, file: fileTimeout,
+		connect: connectTimeout, call: callTimeout, file: fileTimeout, export: exportTime,
 		reuse: true, writeKeys: usesWriteKeys, now: thisMoment,
 	}
 	for _, option := range options {

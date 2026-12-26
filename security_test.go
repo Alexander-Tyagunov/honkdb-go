@@ -226,6 +226,11 @@ func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 	// A new function must be looked at here: no option may turn a check off, and nothing may put a
 	// value into the text of a query.
 	want := strings.Fields(`AddFields AddedField.Format AddedField.LogValue Change.Fill Change.ReuseNames Change.RolesCanUse Client.Forget Client.Info Client.Recall Client.Remember Client.TryPattern ExpectFile
+		Change.Ref Client.DryRunLoad Client.Export Client.Load Client.Schema Export.Close Export.Format Export.LogValue Export.Rows
+		LoadCreate LoadDryRun.Format LoadDryRun.LogValue LoadReason LoadRefs.Format LoadRefs.Get LoadRefs.LogValue LoadRefs.MarshalJSON
+		LoadResult.Format LoadResult.LogValue RecordRef.Format RecordRef.LogValue Ref Schema.Format Schema.LogValue SchemaCaller.Format
+		SchemaCaller.LogValue SchemaCheck.Format SchemaCheck.LogValue SchemaCollection.Format SchemaCollection.LogValue
+		SchemaComputed.Format SchemaComputed.LogValue SchemaField.Format SchemaField.LogValue
 		ExpectNoFile ExpectedFile.Format ExpectedFile.LogValue Info.Format Info.LogValue RoleAccess.Any RoleAccess.Format
 		RoleAccess.LogValue RoleAccess.MarshalJSON RoleAccess.Names SecondLink.Format SecondLink.LogValue ToldList.Format
 		ToldList.Get ToldList.LogValue ToldList.MarshalJSON
@@ -402,9 +407,9 @@ func sources(t *testing.T) []string {
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 	want := strings.Fields(`.gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md LICENSE README.md SECURITY.md address.go
 		caller.go caller_test.go check_test.go client.go conformance_test.go conn.go contract_test.go decode.go docs/guide.md edit.go edit_server_test.go
-		edit_test.go encode.go errors.go example_test.go files.go files_test.go go.mod held-tests.txt http_test.go ids_test.go info.go info_test.go keys.go
-		keys_server_test.go keys_test.go late_test.go limits_test.go memory.go memory_test.go names.go names_test.go params.go pattern.go pattern_test.go proxy_test.go records.go rename.go rename_test.go review_test.go schema.go schema_test.go scripts/check.sh security_test.go
-		server_test.go tls_test.go transport.go types.go values.go values_test.go view.go`)
+		edit_test.go encode.go errors.go example_test.go export.go export_test.go files.go files_test.go go.mod held-tests.txt http_test.go ids_test.go info.go info_test.go keys.go
+		keys_server_test.go keys_test.go late_test.go limits_test.go load.go load_test.go memory.go memory_test.go names.go names_test.go params.go pattern.go pattern_test.go proxy_test.go records.go rename.go rename_test.go review_test.go schema.go schema_test.go scripts/check.sh security_test.go
+		server_test.go structure.go structure_test.go tls_test.go transport.go types.go values.go values_test.go view.go`)
 	// TestConformanceFiles looks at these: they are a copy, and their tokens are not real.
 	files := slices.DeleteFunc(sources(t), func(name string) bool { return strings.HasPrefix(name, "conformance/") })
 	slices.Sort(files)
@@ -469,6 +474,11 @@ func dataObjects() []any {
 		ToldList[SecondLink]{[]SecondLink{{Use: markValue}}, true}, Remember(markValue, markValue, NoteAbout(markValue)),
 		noteMark(), Recalled{Notes: []Note{noteMark()}}, NoteAbout(markValue), RecallAbout(markValue),
 		Vector{markValue, []float32{1}}, Remember("a", "b", NoteVector(Vector{markValue, []float32{1}})),
+		RecordRef{markValue}, Insert("notes", nil).Ref(markValue), LoadCreate(map[string]any{"name": markValue}), LoadReason(markValue),
+		LoadRefs{map[string]int64{markValue: 1}, true}, LoadResult{Refs: LoadRefs{map[string]int64{markValue: 1}, true}},
+		LoadDryRun{RolesChanged: ToldList[string]{[]string{markValue}, true}}, &Export{Columns: []string{markValue}},
+		schemaMark(), schemaMark().Caller, schemaMark().Collections[0], schemaMark().Collections[0].Fields[0],
+		schemaMark().Collections[0].Computed[0], schemaMark().Collections[0].Checks[0],
 		patternMark(), *patternMark().Column, patternMark().Column.Examples[0], patternMark().Parts[0],
 		PatternValues(markValue), PatternField(markValue, markValue),
 		WriteResult{Other: map[string]json.RawMessage{"a": raw}}, DryRunResult{Other: map[string]json.RawMessage{"a": raw}},

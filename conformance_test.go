@@ -117,7 +117,7 @@ func startCaseServer(t *testing.T, options []string, more []any) *caseServer {
 	}
 	readStrict(t, "setup.json", &setup)
 	server := &caseServer{
-		&realServer{database: filepath.Join(t.TempDir(), "test.lobster"), bin: bin, log: &bytes.Buffer{}},
+		&realServer{database: filepath.Join(t.TempDir(), "test.lobster"), bin: bin},
 		map[string]string{}, map[string]*Client{},
 	}
 	server.run(t, "new", server.database)
@@ -387,6 +387,53 @@ func plain(value any) any {
 	return value
 }
 
+// callLoad sends a load whose lines are objects that the client can make.
+func (s *caseServer) callLoad(ctx context.Context, client *Client, c conformanceCase) (rows int, err error, ok bool) {
+	text, isText := c.Parts[0].(string)
+	if len(c.Parts) != 1 || !isText || len(c.Headers) > 0 {
+		return 0, nil, false
+	}
+	var changes []Change
+	var options []LoadOption
+	isDryRun := false
+	for i, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		reader := json.NewDecoder(strings.NewReader(line))
+		reader.UseNumber()
+		var members map[string]any
+		if !hasUniqueNames([]byte(line)) || reader.Decode(&members) != nil {
+			return 0, nil, false
+		}
+		members, _ = plain(members).(map[string]any)
+		op, isChange := members["op"].(string)
+		if isChange != (i > 0) {
+			return 0, nil, false
+		}
+		if isChange {
+			delete(members, "op")
+			changes = append(changes, Operation(op, members))
+			continue
+		}
+		for name, value := range members {
+			switch name {
+			case "dry_run":
+				isDryRun = value.(bool)
+			case "reason":
+				options = append(options, LoadReason(value.(string)))
+			case "create":
+				options = append(options, LoadCreate(value.(map[string]any)))
+			default:
+				return 0, nil, false
+			}
+		}
+	}
+	if isDryRun {
+		_, err = client.DryRunLoad(ctx, changes, options...)
+	} else {
+		_, err = client.Load(ctx, changes, options...)
+	}
+	return 0, err, true
+}
+
 // callClient sends the request of a case with the public methods of the client. It returns false for a request that they
 // cannot make, such as one with an unknown member.
 func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows int, err error, ok bool) {
@@ -483,6 +530,28 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		}
 		_, err = client.TryPattern(ctx, body["pattern"].(string), options...)
 		return 0, err, true
+	case "GET /v1/schema":
+		_, err = client.Schema(ctx)
+		return 0, err, true
+	case " /v1/export":
+		if !only("query", "params", "zone") {
+			return 0, nil, false
+		}
+		params, _ := body["params"].(map[string]any)
+		zone, _ := body["zone"].(string)
+		export, err := client.Export(ctx, Query{Text: body["query"].(string), Params: params, Zone: zone})
+		if err != nil {
+			return 0, err, true
+		}
+		for _, failed := range export.Rows() {
+			if failed != nil {
+				return rows, failed, true
+			}
+			rows++
+		}
+		return rows, nil, true
+	case " /v1/load":
+		return s.callLoad(ctx, client, c)
 	case " /v1/history":
 		number, _ := body["limit"].(int64)
 		if !only("limit", "collection", "id") || body["limit"] != nil && number == 0 {
@@ -578,13 +647,25 @@ func (c conformanceCase) hasWrongID() bool {
 	return false
 }
 
+// loadLines returns the changes of a load.
+func (c conformanceCase) loadLines() (lines []map[string]any) {
+	for _, part := range c.Parts {
+		text, _ := part.(string)
+		for line := range strings.SplitSeq(text, "\n") {
+			var change map[string]any
+			if json.Unmarshal([]byte(line), &change) == nil {
+				lines = append(lines, change)
+			}
+		}
+	}
+	return lines
+}
+
 // hasEmptyExpected tells if a write has an expected without a value. The client refuses it before the server can.
 func (c conformanceCase) hasEmptyExpected() bool {
 	var body struct{ Changes []map[string]any }
-	if json.Unmarshal(c.JSON, &body) != nil {
-		return false
-	}
-	for _, change := range body.Changes {
+	_ = json.Unmarshal(c.JSON, &body)
+	for _, change := range append(body.Changes, c.loadLines()...) {
 		if expected, isGiven := change["expected"]; isGiven {
 			if values, ok := expected.(map[string]any); expected == nil || ok && len(values) == 0 {
 				return true
@@ -806,6 +887,10 @@ func TestConformanceReads(t *testing.T) {
 		"history":  func() error { _, err := client.History(ctx, HistoryRequest{}); return err },
 		"recall":   func() error { _, err := client.Recall(ctx); return err },
 		"pattern":  func() error { _, err := client.TryPattern(ctx, "a"); return err },
+		"schema":   func() error { _, err := client.Schema(ctx); return err },
+		"export":   func() error { _, err := client.Export(ctx, Query{Text: "a"}); return err },
+		"load":     func() error { _, err := client.Load(ctx, nil); return err },
+		"dry load": func() error { _, err := client.DryRunLoad(ctx, nil); return err },
 		"remember": func() error { _, err := client.Remember(ctx, "a", "b"); return err },
 		"forget":   func() error { return client.Forget(ctx, 1, 1, nil) },
 		"upload":   func() error { _, err := client.UploadFile(ctx, place, NewFile{Name: "a"}); return err },
@@ -829,7 +914,7 @@ func TestConformanceReads(t *testing.T) {
 			repeated++
 		}
 	}
-	if repeated != 8 {
+	if repeated != 10 {
 		t.Errorf("the client repeated %d calls", repeated)
 	}
 }

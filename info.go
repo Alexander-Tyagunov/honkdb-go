@@ -21,6 +21,9 @@ type Info struct {
 	KeyLife time.Duration
 	// HasMemory is true when the server knows the notes of [Client.Remember] and [Client.Recall].
 	HasMemory bool
+	// RequestBytes is the most bytes of a request, and LoadBytes of a [Client.Load]. They are 0 when the server does not
+	// tell them. A program that divides its data must not guess them.
+	RequestBytes, LoadBytes int64
 	// RequestID finds the call in the log of the server.
 	RequestID string
 }
@@ -55,6 +58,7 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 		Version string          `json:"version"`
 		Changes json.RawMessage `json:"schema_changes"`
 		Memory  bool            `json:"memory"`
+		Limits  json.RawMessage `json:"limits"`
 	}
 	if decode("info", got.body, &read) != nil {
 		return nil, wrongAnswer("info", got.body)
@@ -64,10 +68,17 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 	if !ok || slices.Contains(changes, "") {
 		return nil, wrongAnswer("info", got.body, most)
 	}
+	var limits struct {
+		Request int64 `json:"request_bytes"`
+		Load    int64 `json:"load_bytes"`
+	}
+	if read.Limits != nil && !readObject(read.Limits, &limits) || limits.Request < 0 || limits.Load < 0 {
+		return nil, wrongAnswer("info", got.body)
+	}
 	if read.Version == "" {
 		return nil, notLobster("info")
 	}
-	return &Info{read.Version, changes, life, read.Memory, got.requestID()}, nil
+	return &Info{read.Version, changes, life, read.Memory, limits.Request, limits.Load, got.requestID()}, nil
 }
 
 // keyLifeIn reads how long the server keeps a key, or 0 when it keeps none. It looks at no other member of the answer,

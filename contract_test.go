@@ -355,6 +355,21 @@ func TestExamples(t *testing.T) {
 			want = `{"text":"How long can I send a product back?"}`
 			answerJSON(w, `{"more":0,"from_others":0,"notes":[{"id":"1","topic":"refund rule","text":"A customer can send a product back for 14 days.",`+
 				`"by":"admin","role":"admin","version":1,"created":"2026-12-25T18:00:00Z","updated":"2026-12-25T18:00:00Z"}]}`)
+		case "GET /v1/schema":
+			field := `{"name":"%s","type":"%s","indexed":false,"required":false,"unique":false}`
+			answerJSON(w, `{"version":"1","zone":"UTC","history":null,"caller":{"name":"a","role":"admin","database_role":null},`+
+				`"collections":[{"name":"customers","access":"write","is_filtered":false,"count":1,"computed":[],"fields":[`+
+				fmt.Sprintf(field+","+field+","+field+","+field, "name", "string", "email", "string", "country", "string", "since", "date")+`]}]}`)
+		case "POST /v1/export":
+			want = `{"query":"customers | select id, name"}`
+			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Content-Type", typeLines)
+			_, _ = io.WriteString(w, `{"columns":["id","name"],"types":["int","string"]}`+"\n"+`["1","Ann"]`+"\n"+`{"end":true,"rows":1}`+"\n")
+		case "POST /v1/load":
+			want = `{"reason":"import"}` + "\n" +
+				`{"collection":"orders","op":"insert","record":{"customer":1,"status":"new"},"ref":"first"}` + "\n" +
+				`{"collection":"items","op":"insert","record":{"order":{"ref":"first"},"product":1,"quantity":3}}` + "\n"
+			answerJSON(w, `{"committed":true,"inserted":2,"updated":0,"deleted":0,"refs":{"first":"9"}}`)
 		case "POST /v1/pattern":
 			want = `{"column":{"collection":"products","field":"name"},"pattern":"[A-Z][A-Za-z ]*","values":["Lamp","lamp"]}`
 			answerJSON(w, `{"parts":[],"values":[{"fits":true},{"fits":false,"stops_at":0}],`+
@@ -380,5 +395,5 @@ func TestExamples(t *testing.T) {
 			t.Errorf("the example sent %s", body)
 		}
 	})
-	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\ncountry 2 [] true\n"+noteOfExample+patternOfExample)
+	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\ncountry 2 [] true\n"+noteOfExample+patternOfExample+bulkOfExample)
 }

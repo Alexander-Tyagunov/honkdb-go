@@ -142,7 +142,7 @@ func (e *Error) Span() (start, end int, ok bool) {
 }
 
 // Position returns the number of the change that is the reason, starting with 1. It is 0 when no single
-// change is.
+// change is. For [Client.Load], it is the number of the line, so 2 is the first change.
 func (e *Error) Position() int { return e.text().position }
 
 func (e *Error) text() serverText {
