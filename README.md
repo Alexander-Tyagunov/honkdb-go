@@ -47,6 +47,7 @@ the option `WithWriteKeys(true)`, the client can send the write again, and the s
 
 - [Add a field](docs/guide.md#add-a-field) to a collection that has records, with a dry run first.
 - [Memory](docs/guide.md#memory): short notes that agents and people save for each other.
+- [Try a pattern](docs/guide.md#try-a-pattern) on texts and on a field.
 - [Replace only the file that you read](docs/guide.md#replace-only-the-file-that-you-read).
 - [Guide](docs/guide.md): queries, values, changes, writes, files, errors, connections and limits, with examples that a
   test runs.

@@ -470,6 +470,19 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		}
 		_, err = client.Recall(ctx, options...)
 		return 0, err, true
+	case " /v1/pattern":
+		if !only("pattern", "values", "column") {
+			return 0, nil, false
+		}
+		var options []PatternOption
+		if values, hasValues := body["values"].([]any); hasValues {
+			options = append(options, func(request map[string]any) { request["values"] = values })
+		}
+		if column, hasColumn := body["column"].(map[string]any); hasColumn {
+			options = append(options, PatternField(column["collection"].(string), column["field"].(string)))
+		}
+		_, err = client.TryPattern(ctx, body["pattern"].(string), options...)
+		return 0, err, true
 	case " /v1/history":
 		number, _ := body["limit"].(int64)
 		if !only("limit", "collection", "id") || body["limit"] != nil && number == 0 {
@@ -792,6 +805,7 @@ func TestConformanceReads(t *testing.T) {
 		"dry run":  func() error { _, err := client.DryRun(ctx, []Change{Delete("a", 1)}, nil); return err },
 		"history":  func() error { _, err := client.History(ctx, HistoryRequest{}); return err },
 		"recall":   func() error { _, err := client.Recall(ctx); return err },
+		"pattern":  func() error { _, err := client.TryPattern(ctx, "a"); return err },
 		"remember": func() error { _, err := client.Remember(ctx, "a", "b"); return err },
 		"forget":   func() error { return client.Forget(ctx, 1, 1, nil) },
 		"upload":   func() error { _, err := client.UploadFile(ctx, place, NewFile{Name: "a"}); return err },
@@ -815,7 +829,7 @@ func TestConformanceReads(t *testing.T) {
 			repeated++
 		}
 	}
-	if repeated != 7 {
+	if repeated != 8 {
 		t.Errorf("the client repeated %d calls", repeated)
 	}
 }

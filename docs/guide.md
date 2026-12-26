@@ -520,6 +520,37 @@ The text that `Describe` returns can also have notes. They are data too.
 still have the text.** Only the owner of the database removes it from the history, with `lobster purge`, which does not
 change backups.
 
+## Try a pattern
+
+`TryPattern` explains a pattern and tries it on texts and on a field before you use it in a query or in a check. It
+changes nothing. This part of the API is a draft, so the names can change.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+got, err := db.TryPattern(context.Background(), `[A-Z][A-Za-z ]*`,
+	lobsterdb.PatternValues("Lamp", "lamp"), lobsterdb.PatternField("products", "name"))
+if err != nil {
+	log.Fatal(err)
+}
+for _, text := range got.Values {
+	fmt.Println(text.Fits)
+}
+fmt.Printf("%d names do not fit\n", got.Column.Breaks)
+```
+
+- **The server decides if a text fits.** The package `regexp` can give another result.
+- `Parts` explains each part of the pattern. `Start`, `End` and `StopsAt` are places in bytes.
+- `StopsAt` is the first character that does not fit. When it is nil and `Fits` is false, the text ends too early.
+- `Column` has the numbers of the records that fit, break the pattern or have no value, and at most 20 `Examples`. Its
+  `Condition` is the text for a check. An example has the start of the value, and `Cut` tells if there is more.
+- **A client with a role of the database gets only the records that it can see.** Others can still break the pattern.
+- The client refuses an empty name in `PatternField`. The server takes at most 20 texts with 64 KiB together, and a
+  pattern with 1,000 bytes.
+
 ## Files
 
 **This example works only one time with each database**, because it makes the collection `documents` first. It needs a

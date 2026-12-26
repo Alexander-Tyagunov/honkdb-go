@@ -19,6 +19,7 @@ Some builds with the number 0.2.0 do not have these parts yet:
 | `RenameField`, `RenameCollection` and `ReuseNames` | the server refuses them with `ErrRequest`. `Info` tells if the server can rename |
 | `ExpectFile` and `ExpectNoFile` | the server refuses the upload with `ErrRequest`, and saves nothing |
 | `Remember`, `Recall` and `Forget` | the server refuses them with `ErrRequest`, and saves nothing. `Info` tells if the server has a memory |
+| `TryPattern` | the server refuses it with `ErrRequest` |
 | `SHA256` of a file | it is empty, and a download is not compared |
 
 With `WithWriteKeys(true)`, the client writes keys into the database when the server supports them. After the first one,

@@ -355,6 +355,10 @@ func TestExamples(t *testing.T) {
 			want = `{"text":"How long can I send a product back?"}`
 			answerJSON(w, `{"more":0,"from_others":0,"notes":[{"id":"1","topic":"refund rule","text":"A customer can send a product back for 14 days.",`+
 				`"by":"admin","role":"admin","version":1,"created":"2026-12-25T18:00:00Z","updated":"2026-12-25T18:00:00Z"}]}`)
+		case "POST /v1/pattern":
+			want = `{"column":{"collection":"products","field":"name"},"pattern":"[A-Z][A-Za-z ]*","values":["Lamp","lamp"]}`
+			answerJSON(w, `{"parts":[],"values":[{"fits":true},{"fits":false,"stops_at":0}],`+
+				`"column":{"fits":3,"breaks":0,"empty":0,"examples":[],"condition":""}}`)
 		case "GET /v1/file?collection=documents&field=scan&id=1":
 			w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''a.txt")
 			w.Header().Set("Lobster-Api-Version", "1")
@@ -376,5 +380,5 @@ func TestExamples(t *testing.T) {
 			t.Errorf("the example sent %s", body)
 		}
 	})
-	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\ncountry 2 [] true\n"+noteOfExample)
+	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\ncountry 2 [] true\n"+noteOfExample+patternOfExample)
 }

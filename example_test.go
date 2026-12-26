@@ -203,3 +203,20 @@ func Example_memory() {
 		fmt.Printf("%s, role %s: %s\n", note.By, note.Role, note.Text)
 	}
 }
+
+func Example_tryPattern() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	got, err := db.TryPattern(context.Background(), `[A-Z][A-Za-z ]*`,
+		lobsterdb.PatternValues("Lamp", "lamp"), lobsterdb.PatternField("products", "name"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, text := range got.Values {
+		fmt.Println(text.Fits)
+	}
+	fmt.Printf("%d names do not fit\n", got.Column.Breaks)
+}
