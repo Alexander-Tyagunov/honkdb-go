@@ -156,7 +156,7 @@ func (c *Client) Load(ctx context.Context, changes []Change, options ...LoadOpti
 			!answer.fits(sent) {
 			return nil, false
 		}
-		refs, ok := readRefs(answer.Refs, sent.labels, got.isReplayed)
+		refs, ok := readRefs(answer.Refs, sent.labels, got.isReplayed || answer.IsComplete != nil && !*answer.IsComplete)
 		return &LoadResult{
 			answer.Change, sent.inserts, sent.updates, sent.deletes, refs, got.isReplayed,
 			otherMembers(got.body, &answer), got.requestID(),
@@ -295,8 +295,8 @@ func textOf(value any) (string, bool) {
 }
 
 // readRefs reads the ids of the labels. A repeated answer has none, and the server does not always tell them.
-func readRefs(raw []byte, labels map[string]bool, isReplayed bool) (LoadRefs, bool) {
-	if len(labels) > 0 && (raw == nil || isReplayed) {
+func readRefs(raw []byte, labels map[string]bool, isUntold bool) (LoadRefs, bool) {
+	if len(labels) > 0 && (raw == nil || isUntold) {
 		return LoadRefs{}, true
 	}
 	refs := LoadRefs{map[string]int64{}, true}

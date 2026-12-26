@@ -110,6 +110,7 @@ func TestLoad_Labels(t *testing.T) {
 		"not read":   {`,"refs":{"t2":"982"}`, map[string]int64{"t2": 982}, true},
 		"none read":  {`,"refs":{}`, map[string]int64{}, true},
 		"incomplete": {`,"refs_complete":false`, nil, false},
+		"both words": {`,"refs":{"t1":"981"},"refs_complete":false`, nil, false},
 		"no member":  {``, nil, false},
 	} {
 		answer = start + test.refs + "}"
