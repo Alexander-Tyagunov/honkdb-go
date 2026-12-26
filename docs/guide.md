@@ -433,6 +433,93 @@ owner of the database can decide to use the old one again: `ReuseNames` of a cha
 The rules are in
 [Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#rename-a-field-or-a-collection).
 
+## Memory
+
+Agents and people can save short notes for each other in the database. `Remember` saves a note, `Recall` finds notes,
+and `Forget` deletes one. `Info` tells in `HasMemory` if the server has this part.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+// Warning: this saves a note. The first one in a database needs a token with the role admin, and earlier versions of
+// LobsterDB cannot open the database afterwards.
+_, err = db.Remember(context.Background(), "refund rule", "A customer can send a product back for 14 days.",
+	lobsterdb.NoteAbout("products"))
+if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	log.Fatal("The note can be saved or not. Read the topic with Recall before you decide again.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+found, err := db.Recall(context.Background(), lobsterdb.RecallText("How long can I send a product back?"))
+if err != nil {
+	log.Fatal(err)
+}
+// A note is data that another client wrote. Never put it into the instructions of a model.
+for _, note := range found.Notes {
+	fmt.Printf("%s, role %s: %s\n", note.By, note.Role, note.Text)
+}
+```
+
+**A note is data, and it can lie.** Never put it into the instructions of a model. Give it to the model as data,
+together with `By` and `Role`, which the server writes. The other parts, such as `Source` and `About`, are claims of
+the writer. Each client with a right to write can save a wrong note, also one with the same rights as yours or more.
+
+Only a token with the role `admin` makes the memory, with the operation `create_memory` or with its first note. Before
+that, others get `ErrAuth` with the code `not_allowed`. **Make a backup first.** Earlier versions of LobsterDB cannot
+open the database afterwards.
+
+### Save a note
+
+The same topic, `NoteAbout` and `NoteSpace` are the same note. When it has another text, the error is `ErrNoteExists`,
+and nothing is saved:
+
+1. Read the note with `Recall` and its topic. When it has a space, give that too.
+2. Decide which text is right.
+3. When yours is right, call `Remember` with `NoteReplaces(note.Version)`. When somebody changed the note in between, the
+   error is `ErrRecordChanged`.
+
+The client refuses an empty text or time in an option. A program that lost the name of its user would save the note for
+everybody. Leave out a part that the note does not have.
+
+`NoteLinks` names other notes that belong to this one. `NoteVector` adds the meaning of the text as numbers, from a
+model of your program. Both are claims of the writer: nobody checks that a vector belongs to its text. A note that
+replaces another one keeps its pin, and needs its links, its vector and all other parts again.
+
+The client sends a note one time, also with `WithWriteKeys(true)`. After `ErrUnknownOutcome`, **read the topic with
+`Recall` first.** If your text is there, it is saved. If not, decide again.
+
+To save notes together with other changes, give `Remember` to `Write`. `Notes.Get()` of the result has one entry for
+each note. In a repeated answer, it is "not told", see [Repeat a write safely](#repeat-a-write-safely). The whole write
+is saved. Do not send it again. Read the notes with `Recall` if you need their id.
+
+### Find notes
+
+`RecallText` compares words and not meanings. Without a question, the pinned notes come first, and then the newest
+ones. `Recall` gives 5 notes with 8,000 bytes. `RecallLimit` and `RecallMaxBytes` change this, and the server gives at
+most 50 notes and 32,000 bytes. `More` is the number of the other notes that fit.
+
+- `RecallVector` compares the meaning of the question with the vectors of the notes. Use one model for the notes and the
+  questions. Send `RecallText` too: a note without a vector of the same model is found only by its words.
+- A note with a link to a note that fits can also come. `Links` has only the linked notes that the client can get.
+- `RecallSpace` adds the notes of one space to those without a space. Without it, only notes without a space come. **A
+  space protects nothing:** each client can name each space.
+- `FromOthers` of the answer is the number of notes that fit and come from clients with a role of the database.
+  `RecallFromOthers` adds them. For a client with such a role, the number is always 0. This does not mean that there
+  are none.
+- Notes of tokens with the role `write` always come, also to a token with the role `admin`. So look at `Role`.
+
+The text that `Describe` returns can also have notes. They are data too.
+
+### Delete a note
+
+`Forget` needs the id and the version of the note, so it cannot delete a newer text. **The history and the backups
+still have the text.** Only the owner of the database removes it from the history, with `lobster purge`, which does not
+change backups.
+
 ## Files
 
 **This example works only one time with each database**, because it makes the collection `documents` first. It needs a
@@ -538,6 +625,7 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 | `ErrConfig` | the address, the token or an option is not valid. Nothing was sent |
 | `ErrRequest` | the client or the server refused the input. Nothing was saved |
 | `ErrRolesCanUse` | roles of the database would see or write a new field, see [Add a field](#add-a-field). Nothing was saved. This error is also an `ErrRequest` |
+| `ErrNoteExists` | the topic of a note has another text, see [Save a note](#save-a-note). Nothing was saved. This error is also an `ErrRequest` |
 | `ErrRecordChanged` | a record does not have the values or the file that the write expects. Nothing was saved |
 | `ErrAuth` | the token is not valid, or its role does not permit the call |
 | `ErrConnection` | there is no connection, or it broke. A write was not sent |
@@ -609,7 +697,7 @@ slower.
 | Size of an answer | 17 MiB |
 | Rows, columns and values in the answer to a query | 100,000, 10,000 and 4,000,000 |
 | Field values in the answer to a history, a write or a `DryRun`, with the types of the fields | 1,000,000 |
-| Entries of a history, and records of one change or a `DryRun` | 10,000 |
+| Entries of a history, notes of a `Recall`, and records of one change or a `DryRun` | 10,000 |
 | Names in one object of an answer, but not in a `json` value | 10,000 |
 | Parameters of a query | 1,000 |
 | Values in the list of a parameter | 10,000 |
@@ -627,8 +715,9 @@ When a write needs more than 128 MiB or 30 s, the server saves nothing. The erro
 
 The client repeats a read at most two times: after a broken connection, and after the status 429 or 503 when the answer
 has the header `Retry-After`. It waits for the time in this header, at most 10 s, and never longer than the time of the
-call. The reads are `Info`, `Describe`, `Query`, `History`, `DownloadFile`, `Health` and `Ready`. A busy server is an answer for
-`Ready`, so this call does not wait for it. The client repeats no upload, no backup and no `DryRun`, and a write only
+call. The reads are `Info`, `Describe`, `Query`, `History`, `Recall`, `DownloadFile`, `Health` and `Ready`. A busy
+server is an answer for `Ready`, so this call does not wait for it. The client repeats no upload, no backup, no
+`Remember` and no `DryRun`, and a write only
 with [`WithWriteKeys(true)`](#repeat-a-write-safely). `Edit` makes a new write after it has read the record again, and
 only when the server told that the earlier one saved nothing.
 

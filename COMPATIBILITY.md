@@ -2,8 +2,8 @@
 
 | | Version |
 | --- | --- |
-| LobsterDB in the tests | 0.2.0, not released, commit `f64fd026909e30c5711dd6b1e92c1af4191413b7594e523552e15187ab6cf766` |
-| [Cases of LobsterDB for each client](conformance/cases/README.md) | 1.7, from the same commit |
+| LobsterDB in the tests | 0.2.0, not released, commit `ee6c5cc0e9d56a5d81ddc4c42de4628958a6f6ae848610cf1bf7281753acd209` |
+| [Cases of LobsterDB for each client](conformance/cases/README.md) | 1.12, from the same commit |
 | Version of the API | 1 |
 | Go | 1.26.12, 1.27.5 |
 | System | macOS on Apple silicon |
@@ -18,12 +18,16 @@ Some builds with the number 0.2.0 do not have these parts yet:
 | `AddFields` | the server refuses it with `ErrRequest`. `Info` tells if the server can do it |
 | `RenameField`, `RenameCollection` and `ReuseNames` | the server refuses them with `ErrRequest`. `Info` tells if the server can rename |
 | `ExpectFile` and `ExpectNoFile` | the server refuses the upload with `ErrRequest`, and saves nothing |
+| `Remember`, `Recall` and `Forget` | the server refuses them with `ErrRequest`, and saves nothing. `Info` tells if the server has a memory |
 | `SHA256` of a file | it is empty, and a download is not compared |
 
 With `WithWriteKeys(true)`, the client writes keys into the database when the server supports them. After the first one,
 LobsterDB 0.1.0 cannot open the database. The option is off by default.
 
 After the first rename in a database, only a LobsterDB that can rename opens it. This is so with each client.
+
+After the memory is made, with `create_memory` or the first note of a token with the role `admin`, only a LobsterDB with
+this part opens the database. This is so with each client.
 
 ## Not tested
 

@@ -457,6 +457,19 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 			_, err = client.Write(ctx, changes, nil)
 		}
 		return 0, err, true
+	case " /v1/recall":
+		if !only("text", "topic", "about", "space", "pinned", "from_others", "limit", "max_bytes", "vector") {
+			return 0, nil, false
+		}
+		var options []RecallOption
+		for name, value := range body {
+			if value == nil {
+				return 0, nil, false
+			}
+			options = append(options, recallPart(name, value))
+		}
+		_, err = client.Recall(ctx, options...)
+		return 0, err, true
 	case " /v1/history":
 		number, _ := body["limit"].(int64)
 		if !only("limit", "collection", "id") || body["limit"] != nil && number == 0 {
@@ -569,12 +582,26 @@ func (c conformanceCase) hasEmptyExpected() bool {
 }
 
 // isRefusedByClient tells about the other requests that the client refuses before the server can: a fill without a value
-// or with a null, and a hash of another form.
+// or with a null, a hash of another form, a part of a note that is blank, and a forget without a version.
 func (c conformanceCase) isRefusedByClient() bool {
-	var body struct{ Changes []map[string]any }
+	var body struct {
+		Changes []map[string]any
+		Space   *string
+	}
 	_ = json.Unmarshal(c.JSON, &body)
+	if body.Space != nil && isBlank(*body.Space) {
+		return true
+	}
 	for _, change := range body.Changes {
 		if fill, isGiven := change["fill"]; isGiven && hasWrongFill(fill) {
+			return true
+		}
+		for _, name := range []string{"also", "space", "source"} {
+			if text, isText := change[name].(string); isText && isBlank(text) {
+				return true
+			}
+		}
+		if change["op"] == opForget && change["version"] == nil {
 			return true
 		}
 	}
@@ -617,6 +644,8 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 		kind = ErrRecordChanged
 	case codeRoles:
 		kind = ErrRolesCanUse
+	case codeNote:
+		kind = ErrNoteExists
 	}
 	if !errors.Is(err, kind) {
 		return fmt.Sprintf("the client has the kind %v", failed.Kind)
@@ -738,7 +767,7 @@ func TestConformanceReads(t *testing.T) {
 			isRead[method+" "+path] = text == "x-read: true"
 		}
 	}
-	if len(isRead) != 14 {
+	if len(isRead) != 16 {
 		t.Errorf("openapi.yaml has %d calls with x-read", len(isRead))
 	}
 	var mu sync.Mutex
@@ -762,6 +791,9 @@ func TestConformanceReads(t *testing.T) {
 		"write":    func() error { _, err := client.Write(ctx, []Change{Delete("a", 1)}, nil); return err },
 		"dry run":  func() error { _, err := client.DryRun(ctx, []Change{Delete("a", 1)}, nil); return err },
 		"history":  func() error { _, err := client.History(ctx, HistoryRequest{}); return err },
+		"recall":   func() error { _, err := client.Recall(ctx); return err },
+		"remember": func() error { _, err := client.Remember(ctx, "a", "b"); return err },
+		"forget":   func() error { return client.Forget(ctx, 1, 1, nil) },
 		"upload":   func() error { _, err := client.UploadFile(ctx, place, NewFile{Name: "a"}); return err },
 		"download": func() error { _, err := client.DownloadFile(ctx, place); return err },
 		"backup":   func() error { _, err := client.Backup(ctx); return err },
@@ -783,7 +815,7 @@ func TestConformanceReads(t *testing.T) {
 			repeated++
 		}
 	}
-	if repeated != 6 {
+	if repeated != 7 {
 		t.Errorf("the client repeated %d calls", repeated)
 	}
 }

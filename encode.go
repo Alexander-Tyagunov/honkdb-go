@@ -52,7 +52,15 @@ func encodeChange(change Change) (map[string]any, error) {
 		if name == reuseNames && !hasNames(value) {
 			return nil, refuse("a list of names to use again needs at least one name. Without one, leave it out")
 		}
+		if change.op == opRemember || change.op == opForget {
+			if err := checkNote(change.op, name, value); err != nil {
+				return nil, err
+			}
+		}
 		encoded[name] = value
+	}
+	if _, hasVersion := encoded["version"]; change.op == opForget && !hasVersion {
+		return nil, checkNote(change.op, "version", nil)
 	}
 	encoded["op"] = change.op
 	return encoded, nil

@@ -17,7 +17,8 @@ import (
 //	if errors.Is(err, lobsterdb.ErrUnknownOutcome) { ... }
 type Kind string
 
-// An error has exactly one of these kinds. One of the kind ErrRolesCanUse also matches ErrRequest.
+// An error has exactly one of these kinds. Those of the kinds ErrRolesCanUse and ErrNoteExists also match
+// ErrRequest.
 //
 // "Nothing was saved" is not certain after a write with a Code that this version of the client does not know. The text of
 // the error then says: look at what is saved.
@@ -35,6 +36,9 @@ const (
 	// ErrRolesCanUse: roles of the database would see or write a new field. Nothing was saved. A person decides if they
 	// can, see [Change.RolesCanUse].
 	ErrRolesCanUse Kind = "roles can use"
+	// ErrNoteExists: the topic of a note has another text. Nothing was saved. Read the note with [Client.Recall], decide, and
+	// send its version with [NoteReplaces].
+	ErrNoteExists Kind = "note exists"
 	// ErrRecordChanged: a record no longer has the values or the file that the write expects. Nothing was saved. Read the
 	// record again before you decide what to write.
 	ErrRecordChanged Kind = "record changed"
@@ -114,10 +118,10 @@ func (e Error) Format(f fmt.State, _ rune) { hidden(f, e.summary()) }
 // LogValue hides the text of the server in log/slog.
 func (e Error) LogValue() slog.Value { return slog.StringValue(e.summary()) }
 
-// Is compares the kind. ErrRolesCanUse is also an ErrRequest.
+// Is compares the kind. ErrRolesCanUse and ErrNoteExists are also an ErrRequest.
 func (e *Error) Is(target error) bool {
 	kind, ok := target.(Kind)
-	return ok && (kind == e.Kind || kind == ErrRequest && e.Kind == ErrRolesCanUse)
+	return ok && (kind == e.Kind || kind == ErrRequest && (e.Kind == ErrRolesCanUse || e.Kind == ErrNoteExists))
 }
 
 // Unwrap returns [context.Canceled], [context.DeadlineExceeded] or nil. After a write was sent, it is nil: a
@@ -199,6 +203,8 @@ func (e *Error) addDetails(body []byte) *Error {
 		e.Kind, text = ErrRecordChanged, &serverText{position: text.position}
 	} else if read.Code == codeRoles && e.Status == http.StatusConflict {
 		e.Kind = ErrRolesCanUse
+	} else if read.Code == codeNote && e.Status == http.StatusConflict {
+		e.Kind = ErrNoteExists
 	}
 	e.Code, e.details = read.Code, text
 	return e
@@ -208,6 +214,7 @@ const (
 	codeChanged  = "record_changed"
 	codeInternal = "internal"
 	codeNotFound = "record_not_found"
+	codeNote     = "note_exists"
 	codeRoles    = "roles_can_use"
 	// codeSaved is not in knownCodes, because the write is saved. It counts only for a write with a key.
 	codeSaved = "saved_answer_unavailable"
@@ -217,13 +224,14 @@ const (
 // later server, the write can be saved.
 var knownCodes = strings.Fields(`backup_running broken_link busy check_failed cursor_expired disk_full forbidden id_exists
 	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed name_retired no_backup_dir
-	not_allowed not_found not_unique owner_only query_timeout query_too_large rate_limited record_changed record_not_found
-	request_timeout request_too_large required result_too_large roles_can_use same_name too_many_renames unauthorized
-	unknown_name write_too_large wrong_host`)
+	not_allowed not_found not_unique note_exists owner_only query_timeout query_too_large rate_limited record_changed
+	record_not_found request_timeout request_too_large required result_too_large roles_can_use same_name too_many_renames
+	unauthorized unknown_name write_too_large wrong_host`)
 
 const (
 	lookAtData = "this version of the client does not know the code. Look at what is saved before you send the write again"
 	isSaved    = "the write is saved, but its answer cannot be shown. Do not send it again"
+	askNote    = "the topic has another text. Read it with Recall, decide, and send its version with NoteReplaces"
 	askPerson  = "roles of the database would see or write the new field. A person decides if they can"
 )
 
@@ -232,6 +240,8 @@ func (e *Error) reasonOf(isWrite bool) string {
 	switch {
 	case e.Kind == ErrRolesCanUse:
 		return askPerson
+	case e.Kind == ErrNoteExists:
+		return askNote
 	case isWrite && e.Code != codeInternal && !slices.Contains(knownCodes, e.Code):
 		return lookAtData
 	}

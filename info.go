@@ -19,6 +19,8 @@ type Info struct {
 	SchemaChanges []string
 	// KeyLife is how long the server keeps the key of a write, see [WithWriteKeys]. It is 0 when the server keeps none.
 	KeyLife time.Duration
+	// HasMemory is true when the server knows the notes of [Client.Remember] and [Client.Recall].
+	HasMemory bool
 	// RequestID finds the call in the log of the server.
 	RequestID string
 }
@@ -52,6 +54,7 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 	var read struct {
 		Version string          `json:"version"`
 		Changes json.RawMessage `json:"schema_changes"`
+		Memory  bool            `json:"memory"`
 	}
 	if decode("info", got.body, &read) != nil {
 		return nil, wrongAnswer("info", got.body)
@@ -64,7 +67,7 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 	if read.Version == "" {
 		return nil, notLobster("info")
 	}
-	return &Info{read.Version, changes, life, got.requestID()}, nil
+	return &Info{read.Version, changes, life, read.Memory, got.requestID()}, nil
 }
 
 // keyLifeIn reads how long the server keeps a key, or 0 when it keeps none. It looks at no other member of the answer,

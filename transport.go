@@ -93,6 +93,8 @@ type call struct {
 	isPublic bool
 	// key is for a write that the server saves only one time.
 	key string
+	// isOnce: it has no key, also when the client uses keys.
+	isOnce bool
 	// isFresh: it needs a new connection.
 	isFresh bool
 	// start is the start of a call that can save something, or of the whole edit.
@@ -107,6 +109,8 @@ type call struct {
 type answer struct {
 	header http.Header
 	body   []byte
+	// isReplayed: the server repeats the answer to an earlier write with the same key.
+	isReplayed bool
 }
 
 func (a answer) requestID() string { return requestID(a.header) }
@@ -315,7 +319,8 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 	if !use.isAlone() {
 		return late()
 	}
-	return answer{response.Header, body}, -1, nil
+	// Without a key, no answer is a repeated one, whatever it says.
+	return answer{response.Header, body, call.key != "" && isReplayed(response.Header)}, -1, nil
 }
 
 // readAll reads at most one byte more than max.
@@ -344,7 +349,7 @@ func isFromAPI(header http.Header) bool {
 	return len(version) == 1 && version[0] == "1"
 }
 
-// isReplayed tells if the server repeats the answer to an earlier write with the same key.
+// isReplayed tells if an answer says that it is a repeated one.
 func isReplayed(header http.Header) bool {
 	value := header["Lobster-Replayed"]
 	return len(value) == 1 && value[0] == "yes"

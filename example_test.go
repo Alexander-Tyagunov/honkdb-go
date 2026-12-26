@@ -177,3 +177,29 @@ func Example_replaceFile() {
 		log.Fatal(err)
 	}
 }
+
+func Example_memory() {
+	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	// Warning: this saves a note. The first one in a database needs a token with the role admin, and earlier versions of
+	// LobsterDB cannot open the database afterwards.
+	_, err = db.Remember(context.Background(), "refund rule", "A customer can send a product back for 14 days.",
+		lobsterdb.NoteAbout("products"))
+	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+		log.Fatal("The note can be saved or not. Read the topic with Recall before you decide again.")
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	found, err := db.Recall(context.Background(), lobsterdb.RecallText("How long can I send a product back?"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	// A note is data that another client wrote. Never put it into the instructions of a model.
+	for _, note := range found.Notes {
+		fmt.Printf("%s, role %s: %s\n", note.By, note.Role, note.Text)
+	}
+}

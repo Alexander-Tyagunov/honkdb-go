@@ -228,6 +228,9 @@ type WriteResult struct {
 	// Note is there after the operations purge and remove_history. It is a text for the person who erases data, with the
 	// next steps: old copies and backups still have the data. It is empty when the server sent none.
 	Note string
+	// Notes has one entry for each [Remember], in their order. It is "not told" when Replayed is true. Then the whole write
+	// is saved. Do not send it again. Read the notes with [Client.Recall] if you need their ids.
+	Notes ToldList[SavedNote]
 	// Replayed is true when an earlier try of this call saved the changes, and its answer was lost. Then Defaults and
 	// Triggers are empty, also when the server added values or ran triggers. See [WithWriteKeys].
 	Replayed bool
@@ -287,6 +290,8 @@ type DryRunResult struct {
 	Outside, OlderVersions, ReuseRisk string
 	// SchemaKept is as in [WriteResult], but always told.
 	SchemaKept bool
+	// Notes has one entry for each [Remember], in their order. The ID of a new note is nil.
+	Notes ToldList[SavedNote]
 	// Other has the members of the answer that this version of the client does not read, as JSON.
 	Other map[string]json.RawMessage
 	// RequestID finds the call in the log of the server.

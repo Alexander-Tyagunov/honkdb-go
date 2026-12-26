@@ -177,6 +177,18 @@ func serveKeys(t *testing.T, handler http.HandlerFunc, options ...Option) *Clien
 	return newClient(t, serve(t, handler).URL, append([]Option{WithWriteKeys(true)}, options...)...)
 }
 
+// serveRepeats is serveKeys with an answer that the server keeps keys. The handler gets all other requests.
+func serveRepeats(t *testing.T, handler http.HandlerFunc) *Client {
+	t.Helper()
+	return serveKeys(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			answerJSON(w, withKeys)
+			return
+		}
+		handler(w, r)
+	})
+}
+
 func writeMark(client *Client) (*WriteResult, error) {
 	return client.Write(context.Background(), insertMark(), nil)
 }

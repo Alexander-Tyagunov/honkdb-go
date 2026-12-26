@@ -14,12 +14,17 @@ The first version of the client, for LobsterDB 0.2.0 or later and version 1 of i
 - `RenameField` and `RenameCollection`. A dry run tells which rules, links and roles change. An old name stays reserved:
   only `ReuseNames` with a token that has the role `admin` uses it again. LobsterDB 0.2.0 without this part and earlier
   versions cannot open the database after the first rename.
+- `Client.Remember`, `Client.Recall` and `Client.Forget`: notes that agents and people save for each other. `Remember`
+  and `Forget` also go into a `Write` together with other changes. `ErrNoteExists` tells that the topic has another text.
+  `NoteLinks` names other notes, and `NoteVector` with `RecallVector` compares meanings from a model of the program.
+  A note is sent one time, also with keys. LobsterDB 0.2.0 without this part and earlier versions cannot open the
+  database after the memory is made.
 - `ErrSavedAnswerUnavailable`: the write is saved, and the server cannot show its answer again.
 - `SchemaKept` after an `Undo`, `Note` after erased data, and `Renamed` in an entry of the history.
 - `UploadFileExpecting` with `ExpectFile` or `ExpectNoFile` replaces only the file that the program read.
 - `SHA256` of a file in a result and in a download. A download with another content is an error with the code
   `file_hash_mismatch`.
-- `Info`: the version of the server and the changes of the schema that it can do.
+- `Info`: the version of the server, the changes of the schema that it can do, and if it has a memory.
 - `Other` of a write and a dry run has the members of the answer that this version does not read.
 - After a write, a code that this version does not know gives `ErrUnknownOutcome` with every status.
 - Connections with `https`, and with `http` only on the same computer.

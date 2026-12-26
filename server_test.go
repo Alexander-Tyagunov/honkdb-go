@@ -540,7 +540,7 @@ func TestServer_Examples(t *testing.T) {
 	quantity := readInt64(t, client, "items | where id = 2 | select quantity")
 	out := runExamples(t, address, token, "")
 	added := fmt.Sprintf("country %d [] true\n", readInt64(t, client, "products | agg count()"))
-	if after := rows(); out != "3\n1\n"+after+added || after == before || !strings.Contains(after, "Lamp 24.5\n") {
+	if after := rows(); out != "3\n1\n"+after+added+noteOfExample || after == before || !strings.Contains(after, "Lamp 24.5\n") {
 		t.Errorf("the examples printed %s", out)
 	}
 	if now := readInt64(t, client, "items | where id = 2 | select quantity"); now != quantity+1 {
@@ -556,6 +556,8 @@ func TestServer_Examples(t *testing.T) {
 	}
 }
 
+const noteOfExample = "admin, role admin: A customer can send a product back for 14 days.\n"
+
 // runExamples starts the examples as a program of their own, because log.Fatal ends it. It returns the output, and
 // compares the rows if there are any.
 func runExamples(t *testing.T, address, token, rows string) string {
@@ -567,7 +569,7 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	}
 	program := strings.Replace(string(source), "package lobsterdb_test", "package main", 1)
 	program = strings.ReplaceAll(program, "127.0.0.1:7600", address)
-	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n\tExample_addFields()\n\tExample_replaceFile()\n}\n"
+	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n\tExample_addFields()\n\tExample_replaceFile()\n\tExample_memory()\n}\n"
 	module, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
@@ -655,7 +657,7 @@ func TestGuideQuotesTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for page, count := range map[string]int{"docs/guide.md": 6, "README.md": 1} {
+	for page, count := range map[string]int{"docs/guide.md": 7, "README.md": 1} {
 		text, err := os.ReadFile(page)
 		if err != nil {
 			t.Fatal(err)

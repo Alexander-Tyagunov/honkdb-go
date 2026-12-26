@@ -34,6 +34,8 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 		{409, both, "key_reused", ErrRequest, ErrRequest},
 		{409, both, "roles_can_use", ErrRolesCanUse, ErrRolesCanUse},
 		{400, both, "roles_can_use", ErrRequest, ErrRequest},
+		{409, both, "note_exists", ErrNoteExists, ErrNoteExists},
+		{400, both, "note_exists", ErrRequest, ErrRequest},
 		{400, both, "same_name", ErrRequest, ErrRequest},
 		{403, both, "owner_only", ErrAuth, ErrAuth},
 		{409, both, "name_retired", ErrRequest, ErrRequest},
@@ -333,6 +335,11 @@ func TestExamples(t *testing.T) {
 				answerJSON(w, savedAnswer)
 				break
 			}
+			if bytes.Contains(body, []byte(opRemember)) {
+				want = `{"changes":[{"about":"products","op":"remember","text":"A customer can send a product back for 14 days.","topic":"refund rule"}]}`
+				answerJSON(w, `{"committed":true,"inserted_ids":[],"notes":[{"id":"1","version":1,"changed":true}]}`)
+				break
+			}
 			want = `{"changes":[{"collection":"products","op":"insert","record":{"name":"Lamp","price":"24.5"}},` +
 				`{"collection":"products","id":1,"op":"update","record":{"price":"24.5"}},` +
 				`{"collection":"items","id":1,"op":"delete"}],`
@@ -344,6 +351,10 @@ func TestExamples(t *testing.T) {
 			}
 			want += `"reason":"new prices"}`
 			answerJSON(w, savedOne)
+		case "POST /v1/recall":
+			want = `{"text":"How long can I send a product back?"}`
+			answerJSON(w, `{"more":0,"from_others":0,"notes":[{"id":"1","topic":"refund rule","text":"A customer can send a product back for 14 days.",`+
+				`"by":"admin","role":"admin","version":1,"created":"2026-12-25T18:00:00Z","updated":"2026-12-25T18:00:00Z"}]}`)
 		case "GET /v1/file?collection=documents&field=scan&id=1":
 			w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''a.txt")
 			w.Header().Set("Lobster-Api-Version", "1")
@@ -365,5 +376,5 @@ func TestExamples(t *testing.T) {
 			t.Errorf("the example sent %s", body)
 		}
 	})
-	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\ncountry 2 [] true\n")
+	runExamples(t, strings.TrimPrefix(server.URL, "http://"), markToken, "Pen 24.5\nLamp 24.5\ncountry 2 [] true\n"+noteOfExample)
 }

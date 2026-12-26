@@ -71,7 +71,7 @@ func (c *Client) Edit(
 			return nil, stoppedEdit(ctx)
 		}
 		// Each run is a new write with a new body, so it also gets a new key.
-		saved, err := c.write(ctx, []Change{Update(collection, id, values).Expect(expected)}, options, start)
+		saved, err := c.write(ctx, call{op: "write", start: start}, []Change{Update(collection, id, values).Expect(expected)}, options)
 		if err == nil {
 			return saved, nil
 		}

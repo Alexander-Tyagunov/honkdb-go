@@ -56,13 +56,12 @@ func TestRename_Request(t *testing.T) {
 // TestRename_Answers has each new member of an answer, and answers without them.
 func TestRename_Answers(t *testing.T) {
 	answer, isRepeated := "", false
-	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	client := serveRepeats(t, func(w http.ResponseWriter, _ *http.Request) {
 		if isRepeated {
 			w.Header().Set("Lobster-Replayed", "yes")
 		}
 		answerJSON(w, answer)
 	})
-	client := newClient(t, server.URL)
 	dryRun := func(changes []Change, members string) (*DryRunResult, error) {
 		answer = `{"committed":false,"dry_run":true,"more":0,"records":[]` + members + "}"
 		return client.DryRun(t.Context(), changes, nil)
@@ -272,8 +271,8 @@ func TestServer_Rename(t *testing.T) {
 		mustWrite(t, admin, change, RenameField("papers", "text", "body"))
 	})
 	saved, err := client.Write(t.Context(), []Change{Insert("notes", Record{"text": "a"})}, nil)
-	if err != nil || !saved.Replayed || *saved.InsertedIDs[0] != 1 || proxy.writes != 2 {
-		t.Errorf("after a rename: %v, %d writes", err, proxy.writes)
+	if err != nil || !saved.Replayed || *saved.InsertedIDs[0] != 1 || proxy.writes.Load() != 2 {
+		t.Errorf("after a rename: %v, %d writes", err, proxy.writes.Load())
 	}
 	if _, isTold := saved.Renamed.Get(); isTold || saved.SchemaKept != nil {
 		t.Error("a repeated answer tells about renames")
@@ -339,8 +338,8 @@ func TestServer_Keys_RightIsGone(t *testing.T) {
 	client, proxy := loseFirst(t, server, token, take)
 	_, err := client.Write(t.Context(), []Change{Insert("products", Record{"name": "Lamp", "price": "1"})}, nil)
 	checkCode(t, "write", err, ErrSavedAnswerUnavailable, codeSaved)
-	if count := readInt64(t, admin, "products | agg count()"); count != products+1 || proxy.writes != 2 {
-		t.Errorf("%d new records after %d writes", count-products, proxy.writes)
+	if count := readInt64(t, admin, "products | agg count()"); count != products+1 || proxy.writes.Load() != 2 {
+		t.Errorf("%d new records after %d writes", count-products, proxy.writes.Load())
 	}
 
 	// Without the complete role, the client does not learn if the server keeps keys. So it repeats nothing.
@@ -350,8 +349,8 @@ func TestServer_Keys_RightIsGone(t *testing.T) {
 	})
 	_, err = client.Write(t.Context(), []Change{Insert("products", Record{"name": "Lamp", "price": "1"})}, nil)
 	checkError(t, "without the role", err, ErrUnknownOutcome)
-	if count := readInt64(t, admin, "products | agg count()"); count != products+2 || proxy.writes != 1 {
-		t.Errorf("without the role: %d new records after %d writes", count-products, proxy.writes)
+	if count := readInt64(t, admin, "products | agg count()"); count != products+2 || proxy.writes.Load() != 1 {
+		t.Errorf("without the role: %d new records after %d writes", count-products, proxy.writes.Load())
 	}
 
 	give("write products")
@@ -361,7 +360,7 @@ func TestServer_Keys_RightIsGone(t *testing.T) {
 		return Record{"name": fmt.Sprint("run ", runs.Add(1))}, nil
 	}, nil)
 	checkCode(t, "edit", err, ErrSavedAnswerUnavailable, codeSaved)
-	if count := readInt64(t, admin, `products | where name = "run 1" | agg count()`); count != 1 || runs.Load() != 1 || proxy.writes != 2 {
-		t.Errorf("edit: %d records, %d runs, %d writes", count, runs.Load(), proxy.writes)
+	if count := readInt64(t, admin, `products | where name = "run 1" | agg count()`); count != 1 || runs.Load() != 1 || proxy.writes.Load() != 2 {
+		t.Errorf("edit: %d records, %d runs, %d writes", count, runs.Load(), proxy.writes.Load())
 	}
 }

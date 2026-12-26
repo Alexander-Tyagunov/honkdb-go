@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 )
 
 // This file is about new names for fields and collections. The names can change until the API contract of the server is
@@ -70,7 +69,7 @@ func (r Renamed) LogValue() slog.Value { return slog.StringValue(r.summary()) }
 
 // asked is what the client must know about the changes of a request to read the answer.
 type asked struct {
-	changes             int
+	changes, notes      int
 	addsFields, renames bool
 }
 
@@ -78,7 +77,13 @@ func askedBy(changes []Change) asked {
 	has := func(ops ...string) bool {
 		return slices.ContainsFunc(changes, func(change Change) bool { return slices.Contains(ops, change.op) })
 	}
-	return asked{len(changes), has(opAddFields), has(opRenameField, opRenameCollection)}
+	notes := 0
+	for _, change := range changes {
+		if change.op == opRemember {
+			notes++
+		}
+	}
+	return asked{len(changes), notes, has(opAddFields), has(opRenameField, opRenameCollection)}
 }
 
 // readRenamed reads renamed of an answer. Without it, there was no rename only when none was sent and the answer is not a
@@ -137,6 +142,6 @@ func hasNames(value any) bool {
 	}
 	return isList && len(names) > 0 && !slices.ContainsFunc(names, func(name any) bool {
 		text, _ := name.(string)
-		return strings.TrimSpace(text) == ""
+		return isBlank(text)
 	})
 }
