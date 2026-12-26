@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -19,10 +20,9 @@ type losingProxy struct {
 	// that and no check value, or -1 to close the connection.
 	lose func(n int) int
 
-	mu     sync.Mutex
-	writes int
+	writes atomic.Int64
 	// replayed counts the answers that the server repeated.
-	replayed int
+	replayed atomic.Int64
 }
 
 func (p *losingProxy) start(t *testing.T) string {
@@ -45,14 +45,10 @@ func (p *losingProxy) start(t *testing.T) string {
 		_ = response.Body.Close()
 		action := 0
 		if r.URL.Path == "/v1/write" {
-			p.mu.Lock()
-			p.writes++
-			n := p.writes
 			if isReplayed(response.Header) {
-				p.replayed++
+				p.replayed.Add(1)
 			}
-			p.mu.Unlock()
-			action = p.lose(n)
+			action = p.lose(int(p.writes.Add(1)))
 		}
 		switch {
 		case action < 0:
@@ -110,8 +106,8 @@ func TestServer_Keys_LostAnswer(t *testing.T) {
 			if err != nil {
 				t.Errorf("status %d: %v", status, err)
 			} else if !saved.Replayed || len(saved.InsertedIDs) != 1 || saved.InsertedIDs[0] == nil ||
-				*saved.InsertedIDs[0] != count || proxy.writes != 2 || proxy.replayed != 1 {
-				t.Errorf("status %d: %d writes, %d repeated answers", status, proxy.writes, proxy.replayed)
+				*saved.InsertedIDs[0] != count || proxy.writes.Load() != 2 || proxy.replayed.Load() != 1 {
+				t.Errorf("status %d: %d writes, %d repeated answers", status, proxy.writes.Load(), proxy.replayed.Load())
 			}
 		}
 	}

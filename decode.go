@@ -64,34 +64,15 @@ func decodeResult(body []byte) (*Result, error) {
 	if values := int(stats.Rows) * len(columns); values > maxValues {
 		return nil, wrongAnswer("query", body, &limit{"values", maxValues, values})
 	}
-	read := make([]decoder, len(types))
-	for i, name := range types {
-		read[i] = decoderOf(name)
-		if kind, _, _ := strings.Cut(name, " "); kind == "link" {
-			// A query can return a parameter of the caller, and this can be a 0 with the type of a link.
-			read[i] = intDecoder(0)
-		}
-	}
+	read := resultDecoders(types)
 	rows := make([][]any, 0, stats.Rows)
 	hasRows := items(answer.Rows, func(raw []byte) bool {
 		if len(rows) == cap(rows) {
 			return false
 		}
-		row := make([]any, 0, len(read))
-		isRow := items(raw, func(raw []byte) bool {
-			if len(row) == len(read) {
-				return false
-			}
-			if string(raw) == "null" {
-				row = append(row, nil)
-				return true
-			}
-			value, ok := read[len(row)](raw)
-			row = append(row, value)
-			return ok
-		})
+		row, ok := readRow(raw, read)
 		rows = append(rows, row)
-		return isRow && len(row) == len(read)
+		return ok
 	})
 	if !hasRows || int64(len(rows)) != stats.Rows {
 		failed := wrongAnswer("query", body)
@@ -177,6 +158,36 @@ func endOf(raw []byte, start int) int {
 // decoder reads one JSON value that is not null. The form of a value does not tell its type: a float
 // can look like an integer.
 type decoder func(raw []byte) (any, bool)
+
+// resultDecoders are for the columns of a query.
+func resultDecoders(types []string) []decoder {
+	read := make([]decoder, len(types))
+	for i, name := range types {
+		read[i] = decoderOf(name)
+		if kind, _, _ := strings.Cut(name, " "); kind == "link" {
+			// A query can return a parameter of the caller, and this can be a 0 with the type of a link.
+			read[i] = intDecoder(0)
+		}
+	}
+	return read
+}
+
+func readRow(raw []byte, read []decoder) (row []any, ok bool) {
+	row = make([]any, 0, len(read))
+	ok = items(raw, func(raw []byte) bool {
+		if len(row) == len(read) {
+			return false
+		}
+		if string(raw) == "null" {
+			row = append(row, nil)
+			return true
+		}
+		value, ok := read[len(row)](raw)
+		row = append(row, value)
+		return ok
+	})
+	return row, ok && len(row) == len(read)
+}
 
 func decoderOf(name string) decoder {
 	kind, _, _ := strings.Cut(name, " ")

@@ -1,6 +1,7 @@
 package lobsterdb
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -84,7 +85,10 @@ type call struct {
 	// fileHash is the hash of the file that an upload replaces, or empty.
 	fileHash string
 	max      int64
-	isFile   bool
+	// isFile: it has the time limit of a file.
+	isFile bool
+	// isStream: the caller gets the first line of the answer, and reads the others itself.
+	isStream bool
 	// isRead: it changes nothing, so a lost answer is not an unknown outcome.
 	isRead bool
 	// canRepeat: the client can send it again itself.
@@ -93,6 +97,8 @@ type call struct {
 	isPublic bool
 	// key is for a write that the server saves only one time.
 	key string
+	// isOnce: it has no key, also when the client uses keys.
+	isOnce bool
 	// isFresh: it needs a new connection.
 	isFresh bool
 	// start is the start of a call that can save something, or of the whole edit.
@@ -107,6 +113,10 @@ type call struct {
 type answer struct {
 	header http.Header
 	body   []byte
+	// isReplayed: the server repeats the answer to an earlier write with the same key.
+	isReplayed bool
+	// stream has the lines after body when the call has isStream. The caller must close it.
+	stream *stream
 }
 
 func (a answer) requestID() string { return requestID(a.header) }
@@ -140,22 +150,37 @@ func timeIsOver(op string) *Error {
 	return &Error{Kind: ErrTimeout, Op: op, reason: "the time is over", cause: context.DeadlineExceeded}
 }
 
+func (t *transport) limitOf(call call) time.Duration {
+	switch {
+	case call.isStream:
+		return t.set.export
+	case call.isFile:
+		return t.set.file
+	}
+	return t.set.call
+}
+
 // attempts is do, and also returns again of the last try, as once does.
 func (t *transport) attempts(caller context.Context, call call) (_ answer, again time.Duration, _ *Error) {
-	limit := t.set.call
-	if call.isFile {
-		limit = t.set.file
-	}
-	end := time.Now().Add(limit)
+	end := time.Now().Add(t.limitOf(call))
 	if earlier, ok := caller.Deadline(); ok && earlier.Before(end) {
 		end = earlier
 	}
 	// A context without the values of the caller. A trace of net/http in them would see the token.
 	ctx, stop := context.WithCancelCause(context.Background())
-	defer stop(nil)
 	ctx, cancel := context.WithDeadline(ctx, end)
-	defer cancel()
-	defer context.AfterFunc(caller, func() { stop(caller.Err()) })()
+	unlink := context.AfterFunc(caller, func() { stop(caller.Err()) })
+	release := func() {
+		unlink()
+		cancel()
+		stop(nil)
+	}
+	isOpen := false
+	defer func() {
+		if !isOpen {
+			release()
+		}
+	}()
 	library := t.http
 	if call.isFresh {
 		library = t.fresh
@@ -180,6 +205,14 @@ func (t *transport) attempts(caller context.Context, call call) (_ answer, again
 		}
 		got, again, failed := t.once(ctx, call, library)
 		if failed == nil {
+			if got.stream != nil {
+				isOpen = true
+				closeBody := got.stream.release
+				got.stream.release = func() {
+					release()
+					closeBody()
+				}
+			}
 			return got, -1, nil
 		}
 		if again == onNewConnection && library != t.fresh {
@@ -273,7 +306,13 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 	if err != nil {
 		return fail(lost(ctx, call.op, err))
 	}
-	defer func() { _ = response.Body.Close() }()
+	closeBody := func() { _ = response.Body.Close() }
+	isOpen := false
+	defer func() {
+		if !isOpen {
+			closeBody()
+		}
+	}()
 	// This comes before each other look at the answer, also at its status.
 	if !isFor(response.Header, check) {
 		use.close()
@@ -302,6 +341,19 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		tooLarge.Code = codeTooLarge
 		tooLarge.reason += " for this client (limit " + strconv.FormatInt(mebibytes, 10) + " MiB)"
 	}
+	if call.isStream {
+		rest := &stream{call.op, bufio.NewReaderSize(response.Body, 64<<10), use, ctx, closeBody}
+		head, failed := rest.line()
+		if failed == nil {
+			isOpen = true
+			return answer{header: response.Header, body: head, stream: rest}, -1, nil
+		}
+		again := time.Duration(-1)
+		if failed.Kind == ErrConnection {
+			again = 0
+		}
+		return fail(again, failed)
+	}
 	if response.ContentLength > call.max {
 		return fail(-1, tooLarge)
 	}
@@ -315,7 +367,8 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 	if !use.isAlone() {
 		return late()
 	}
-	return answer{response.Header, body}, -1, nil
+	// Without a key, no answer is a repeated one, whatever it says.
+	return answer{header: response.Header, body: body, isReplayed: call.key != "" && isReplayed(response.Header)}, -1, nil
 }
 
 // readAll reads at most one byte more than max.
@@ -344,7 +397,7 @@ func isFromAPI(header http.Header) bool {
 	return len(version) == 1 && version[0] == "1"
 }
 
-// isReplayed tells if the server repeats the answer to an earlier write with the same key.
+// isReplayed tells if an answer says that it is a repeated one.
 func isReplayed(header http.Header) bool {
 	value := header["Lobster-Replayed"]
 	return len(value) == 1 && value[0] == "yes"

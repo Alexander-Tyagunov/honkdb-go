@@ -22,6 +22,9 @@ func TestInfo(t *testing.T) {
 	for text, want := range map[string]Info{
 		`{"version":"0.2.0"}`: {Version: "0.2.0"},
 		`{"version":"0.3.0","idempotency":null,"schema_changes":[],"new":{"a":1}}`: {Version: "0.3.0"},
+		`{"version":"1","limits":{"request_bytes":4194304,"load_bytes":268435456,"new":1}}`: {
+			Version: "1", RequestBytes: 4 << 20, LoadBytes: 256 << 20,
+		},
 		`{"version":"1","idempotency":{"seconds":3600,"new":1},"schema_changes":["add_fields","new"]}`: {
 			Version: "1", KeyLife: time.Hour, SchemaChanges: []string{"add_fields", "new"},
 		},
@@ -29,14 +32,14 @@ func TestInfo(t *testing.T) {
 		answer = text
 		got, err := client.Info(t.Context())
 		if err != nil || got.Version != want.Version || got.KeyLife != want.KeyLife || got.RequestID == "" ||
-			got.SchemaChanges == nil || !slices.Equal(got.SchemaChanges, want.SchemaChanges) {
+			got.RequestBytes != want.RequestBytes || got.LoadBytes != want.LoadBytes || got.SchemaChanges == nil || !slices.Equal(got.SchemaChanges, want.SchemaChanges) {
 			t.Errorf("%s: %v, %v", text, got, err)
 		}
 	}
 	for _, answer = range []string{
 		`{}`, `[]`, `{"version":1}`, `{"version":""}`, `{"version":"1","schema_changes":null}`, `{"version":"1","schema_changes":"a"}`,
 		`{"version":"1","schema_changes":[1]}`, `{"version":"1","schema_changes":[""]}`, `{"version":"1","idempotency":1}`,
-		`{"version":"1","version":"2"}`,
+		`{"version":"1","version":"2"}`, `{"version":"1","limits":[]}`, `{"version":"1","limits":{"load_bytes":-1}}`,
 	} {
 		_, err := client.Info(t.Context())
 		checkError(t, answer, err, ErrProtocol)

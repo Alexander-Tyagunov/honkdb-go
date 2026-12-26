@@ -14,10 +14,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -26,10 +28,30 @@ var goProgram = filepath.Join(runtime.GOROOT(), "bin", "go")
 
 type realServer struct {
 	address, database, bin string
-	log                    *bytes.Buffer
+	log                    *serverLog
 	isTLS                  bool
 	stop                   func()
 }
+
+// serverLog has the output of a server that still runs.
+type serverLog struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (l *serverLog) Write(part []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(part)
+}
+
+func (l *serverLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
+}
+
+var startLine = regexp.MustCompile(`"event":"start","address":"https?://([^"/]+)"`)
 
 // startServer runs the program in LOBSTER_BIN with an empty database.
 func startServer(t *testing.T, args ...string) *realServer {
@@ -52,7 +74,7 @@ func startServerAfter(t *testing.T, prepare func(*realServer), args ...string) *
 		t.Skip("LOBSTER_BIN is not set")
 	}
 	folder := t.TempDir()
-	server := &realServer{database: filepath.Join(folder, "test.lobster"), bin: bin, log: &bytes.Buffer{}, isTLS: len(args) > 0}
+	server := &realServer{database: filepath.Join(folder, "test.lobster"), bin: bin, isTLS: len(args) > 0}
 	prepare(server)
 	server.start(t, append([]string{"--backup-dir", folder}, args...)...)
 	return server
@@ -60,13 +82,9 @@ func startServerAfter(t *testing.T, prepare func(*realServer), args ...string) *
 
 func (s *realServer) start(t *testing.T, args ...string) {
 	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.address = free.Addr().String()
-	_ = free.Close()
-	process := exec.Command(s.bin, append([]string{"serve", s.database, "--listen", s.address}, args...)...)
+	// The server takes a free port itself. Between a look for one and the start, another program could take it.
+	s.log = &serverLog{}
+	process := exec.Command(s.bin, append([]string{"serve", s.database, "--listen", "127.0.0.1:0"}, args...)...)
 	process.Stdout, process.Stderr = s.log, s.log
 	process.Env = []string{}
 	if err := process.Start(); err != nil {
@@ -82,9 +100,8 @@ func (s *realServer) start(t *testing.T, args ...string) {
 	}
 	t.Cleanup(s.stop)
 	for range 200 {
-		connection, err := net.Dial("tcp", s.address)
-		if err == nil {
-			_ = connection.Close()
+		if found := startLine.FindStringSubmatch(s.log.String()); found != nil {
+			s.address = found[1]
 			s.needContract(t)
 			return
 		}
@@ -540,7 +557,7 @@ func TestServer_Examples(t *testing.T) {
 	quantity := readInt64(t, client, "items | where id = 2 | select quantity")
 	out := runExamples(t, address, token, "")
 	added := fmt.Sprintf("country %d [] true\n", readInt64(t, client, "products | agg count()"))
-	if after := rows(); out != "3\n1\n"+after+added || after == before || !strings.Contains(after, "Lamp 24.5\n") {
+	if after := rows(); out != "3\n1\n"+after+added+noteOfExample+patternOfExample+bulkOfExample || after == before || !strings.Contains(after, "Lamp 24.5\n") {
 		t.Errorf("the examples printed %s", out)
 	}
 	if now := readInt64(t, client, "items | where id = 2 | select quantity"); now != quantity+1 {
@@ -556,6 +573,12 @@ func TestServer_Examples(t *testing.T) {
 	}
 }
 
+const (
+	noteOfExample    = "admin, role admin: A customer can send a product back for 14 days.\n"
+	bulkOfExample    = "name string\nemail string\ncountry string\nsince date\ncustomers.csv is complete\n2 true\n"
+	patternOfExample = "true\nfalse\n0 names do not fit\n"
+)
+
 // runExamples starts the examples as a program of their own, because log.Fatal ends it. It returns the output, and
 // compares the rows if there are any.
 func runExamples(t *testing.T, address, token, rows string) string {
@@ -567,7 +590,7 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	}
 	program := strings.Replace(string(source), "package lobsterdb_test", "package main", 1)
 	program = strings.ReplaceAll(program, "127.0.0.1:7600", address)
-	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n\tExample_addFields()\n\tExample_replaceFile()\n}\n"
+	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n\tExample_addFields()\n\tExample_replaceFile()\n\tExample_memory()\n\tExample_tryPattern()\n\tExample_schema()\n\tExample_export()\n\tExample_load()\n}\n"
 	module, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
@@ -655,7 +678,7 @@ func TestGuideQuotesTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for page, count := range map[string]int{"docs/guide.md": 6, "README.md": 1} {
+	for page, count := range map[string]int{"docs/guide.md": 11, "README.md": 1} {
 		text, err := os.ReadFile(page)
 		if err != nil {
 			t.Fatal(err)

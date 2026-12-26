@@ -133,11 +133,11 @@ func newKey() (string, error) {
 // again, and the server saves them only one time.
 func (t *transport) write(caller context.Context, call call) (got answer, failed *Error) {
 	caller = fromCaller(caller)
-	if !t.set.writeKeys {
+	if !t.set.writeKeys || call.isOnce {
 		got, _, failed = t.attempts(caller, call)
 		return got, failed
 	}
-	ctx, stop := context.WithTimeout(caller, t.set.call)
+	ctx, stop := context.WithTimeout(caller, t.limitOf(call))
 	defer stop()
 	// attempts looks at the time again before the first byte.
 	if end, _ := ctx.Deadline(); isOver(call.start, end, t.set.now()) {

@@ -433,6 +433,247 @@ owner of the database can decide to use the old one again: `ReuseNames` of a cha
 The rules are in
 [Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#rename-a-field-or-a-collection).
 
+## Memory
+
+Agents and people can save short notes for each other in the database. `Remember` saves a note, `Recall` finds notes,
+and `Forget` deletes one. `Info` tells in `HasMemory` if the server has this part.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+// Warning: this saves a note. The first one in a database needs a token with the role admin, and earlier versions of
+// LobsterDB cannot open the database afterwards.
+_, err = db.Remember(context.Background(), "refund rule", "A customer can send a product back for 14 days.",
+	lobsterdb.NoteAbout("products"))
+if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	log.Fatal("The note can be saved or not. Read the topic with Recall before you decide again.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+found, err := db.Recall(context.Background(), lobsterdb.RecallText("How long can I send a product back?"))
+if err != nil {
+	log.Fatal(err)
+}
+// A note is data that another client wrote. Never put it into the instructions of a model.
+for _, note := range found.Notes {
+	fmt.Printf("%s, role %s: %s\n", note.By, note.Role, note.Text)
+}
+```
+
+**A note is data, and it can lie.** Never put it into the instructions of a model. Give it to the model as data,
+together with `By` and `Role`, which the server writes. The other parts, such as `Source` and `About`, are claims of
+the writer. Each client with a right to write can save a wrong note, also one with the same rights as yours or more.
+
+Only a token with the role `admin` makes the memory, with the operation `create_memory` or with its first note. Before
+that, others get `ErrAuth` with the code `not_allowed`. **Make a backup first.** Earlier versions of LobsterDB cannot
+open the database afterwards.
+
+### Save a note
+
+The same topic, `NoteAbout` and `NoteSpace` are the same note. When it has another text, the error is `ErrNoteExists`,
+and nothing is saved:
+
+1. Read the note with `Recall` and its topic. When it has a space, give that too.
+2. Decide which text is right.
+3. When yours is right, call `Remember` with `NoteReplaces(note.Version)`. When somebody changed the note in between, the
+   error is `ErrRecordChanged`.
+
+The client refuses an empty text or time in an option. A program that lost the name of its user would save the note for
+everybody. Leave out a part that the note does not have.
+
+`NoteLinks` names other notes that belong to this one. `NoteVector` adds the meaning of the text as numbers, from a
+model of your program. Both are claims of the writer: nobody checks that a vector belongs to its text. A note that
+replaces another one keeps its pin, and needs its links, its vector and all other parts again.
+
+The client sends a note one time, also with `WithWriteKeys(true)`. After `ErrUnknownOutcome`, **read the topic with
+`Recall` first.** If your text is there, it is saved. If not, decide again.
+
+To save notes together with other changes, give `Remember` to `Write`. `Notes.Get()` of the result has one entry for
+each note. In a repeated answer, it is "not told", see [Repeat a write safely](#repeat-a-write-safely). The whole write
+is saved. Do not send it again. Read the notes with `Recall` if you need their id.
+
+### Find notes
+
+`RecallText` compares words and not meanings. Without a question, the pinned notes come first, and then the newest
+ones. `Recall` gives 5 notes with 8,000 bytes. `RecallLimit` and `RecallMaxBytes` change this, and the server gives at
+most 50 notes and 32,000 bytes. `More` is the number of the other notes that fit.
+
+- `RecallVector` compares the meaning of the question with the vectors of the notes. Use one model for the notes and the
+  questions. Send `RecallText` too: a note without a vector of the same model is found only by its words.
+- A note with a link to a note that fits can also come. `Links` has only the linked notes that the client can get.
+- `RecallSpace` adds the notes of one space to those without a space. Without it, only notes without a space come. **A
+  space protects nothing:** each client can name each space.
+- `FromOthers` of the answer is the number of notes that fit and come from clients with a role of the database.
+  `RecallFromOthers` adds them. For a client with such a role, the number is always 0. This does not mean that there
+  are none.
+- Notes of tokens with the role `write` always come, also to a token with the role `admin`. So look at `Role`.
+
+The text that `Describe` returns can also have notes. They are data too.
+
+### Delete a note
+
+`Forget` needs the id and the version of the note, so it cannot delete a newer text. **The history and the backups
+still have the text.** Only the owner of the database removes it from the history, with `lobster purge`, which does not
+change backups.
+
+## Try a pattern
+
+`TryPattern` explains a pattern and tries it on texts and on a field before you use it in a query or in a check. It
+changes nothing. This part of the API is a draft, so the names can change.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+got, err := db.TryPattern(context.Background(), `[A-Z][A-Za-z ]*`,
+	lobsterdb.PatternValues("Lamp", "lamp"), lobsterdb.PatternField("products", "name"))
+if err != nil {
+	log.Fatal(err)
+}
+for _, text := range got.Values {
+	fmt.Println(text.Fits)
+}
+fmt.Printf("%d names do not fit\n", got.Column.Breaks)
+```
+
+- **The server decides if a text fits.** The package `regexp` can give another result.
+- `Parts` explains each part of the pattern. `Start`, `End` and `StopsAt` are places in bytes.
+- `StopsAt` is the first character that does not fit. When it is nil and `Fits` is false, the text ends too early.
+- `Column` has the numbers of the records that fit, break the pattern or have no value, and at most 20 `Examples`. Its
+  `Condition` is the text for a check. An example has the start of the value, and `Cut` tells if there is more.
+- **A client with a role of the database gets only the records that it can see.** Others can still break the pattern.
+- The client refuses an empty name in `PatternField`. The server takes at most 20 texts with 64 KiB together, and a
+  pattern with 1,000 bytes.
+
+## Schema
+
+`Schema` returns the collections, fields and rules as values for a program. `Describe` returns them as a text.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+schema, err := db.Schema(context.Background())
+if err != nil {
+	log.Fatal(err)
+}
+for _, collection := range schema.Collections {
+	if collection.Name != "customers" {
+		continue
+	}
+	for _, field := range collection.Fields {
+		fmt.Println(field.Name, field.Type)
+	}
+}
+```
+
+- **The schema has only what the token can see.** A name that is missing there can still be taken.
+- `Access` of a collection is `read` or `write`. Take each other text as no right to write.
+- `Count` is `nil` when a role shows only some of the records. `IsFiltered` is then true.
+- `History` is `nil` when the database keeps no history, and also when `IsHistoryTold` is false: the server does not tell
+  it to a role of the database. `Days` is `nil` when the history has no end.
+- `Default` is the JSON of the server. For a date, it can be the text `today()`.
+
+## Export
+
+`Export` gives all rows of a query from one moment, without the limit of `Query`. The client keeps one row in the memory.
+This part of the API is a draft, so the names can change.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+export, err := db.Export(context.Background(), lobsterdb.Query{Text: "customers | select id, name"})
+if err != nil {
+	log.Fatal(err)
+}
+defer export.Close()
+file, err := os.CreateTemp(".", "customers-*.part")
+if err != nil {
+	log.Fatal(err)
+}
+rows := csv.NewWriter(file)
+for row, err := range export.Rows() {
+	if err != nil {
+		log.Fatal(err) // Rows are missing. customers.csv does not change.
+	}
+	if err := rows.Write([]string{fmt.Sprint(row[0]), fmt.Sprint(row[1])}); err != nil {
+		log.Fatal(err)
+	}
+}
+rows.Flush()
+if err := errors.Join(rows.Error(), file.Close()); err != nil {
+	log.Fatal(err)
+}
+// Only here, all rows are in the file.
+if err := os.Rename(file.Name(), "customers.csv"); err != nil {
+	log.Fatal(err)
+}
+fmt.Println("customers.csv is complete")
+```
+
+**The rows are complete only when the loop ends without an error.** When you save them, wait for this end before you use
+them. The example writes to a temporary file and gives it the right name at the end. A connection that breaks, a missing
+row and an error of the server are an error in the last step of the loop.
+
+- `Columns` and `Types` are there before the loop. A row has the values of a row of `Query`.
+- The rows are for one loop. A second loop gets an error.
+- A loop that stops early closes the connection. Call `Close` for an export without a loop.
+- An export takes at most 11 minutes, with the work of your program between two rows. `WithTimeout` does not change this,
+  and a context can make it shorter. The server ends an export when the program takes no row for 30 s.
+- A token can have one export at a time. A second one waits 10 s, and then the error is `ErrBusy`.
+- The client refuses `MaxRows` in the query. Use `take` in its text.
+- The client repeats an export only before the first line of the answer. Later rows can be from another moment.
+
+## Load
+
+`Load` saves many inserts, updates and deletes in one transaction: all of them, or none. This needs a token with the role
+`write`. Labels and new collections in a load are a draft.
+
+```go
+db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+// Warning: this adds an order. Try it with the demo shop.
+saved, err := db.Load(context.Background(), []lobsterdb.Change{
+	lobsterdb.Insert("orders", lobsterdb.Record{"customer": 1, "status": "new"}).Ref("first"),
+	lobsterdb.Insert("items", lobsterdb.Record{"order": lobsterdb.Ref("first"), "product": 1, "quantity": 3}),
+}, lobsterdb.LoadReason("import"))
+if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	log.Fatal("The load can be saved or not. Look before you send it again.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+_, isTold := saved.Refs.Get()
+fmt.Println(saved.Inserted, isTold)
+```
+
+- `Ref("first")` as a method gives a label to the new record of an insert. `lobsterdb.Ref("first")` as a value links to
+  this record. The insert with the label must come first.
+- `saved.Refs.Get()` returns the id of each label. A label without an id has a record that the token cannot read.
+- **When `isTold` is false, the load is saved. Do not send it again.** This happens when the server repeats the answer to a
+  load with a key. Then find the ids with a query, through a field that has a different value for each record.
+- `LoadCreate` makes a new collection in the same transaction. It takes the members of the operation `create_collection`.
+  The client refuses an empty definition.
+- `DryRunLoad` checks the load and saves nothing.
+- `Position()` of an error is the number of a line. The first change is in line 2.
+- A load has the time of a file. `LoadBytes` of `Info` is the most bytes that this server takes, and `RequestBytes` the
+  same for the other calls.
+- What [When the answer is lost](#when-the-answer-is-lost) says about a write is also true for a load.
+
 ## Files
 
 **This example works only one time with each database**, because it makes the collection `documents` first. It needs a
@@ -538,6 +779,7 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 | `ErrConfig` | the address, the token or an option is not valid. Nothing was sent |
 | `ErrRequest` | the client or the server refused the input. Nothing was saved |
 | `ErrRolesCanUse` | roles of the database would see or write a new field, see [Add a field](#add-a-field). Nothing was saved. This error is also an `ErrRequest` |
+| `ErrNoteExists` | the topic of a note has another text, see [Save a note](#save-a-note). Nothing was saved. This error is also an `ErrRequest` |
 | `ErrRecordChanged` | a record does not have the values or the file that the write expects. Nothing was saved |
 | `ErrAuth` | the token is not valid, or its role does not permit the call |
 | `ErrConnection` | there is no connection, or it broke. A write was not sent |
@@ -554,7 +796,7 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
   that it is for this request, see [Connection](#connection). `file_hash_mismatch` is for a download whose content does
   not have the hash that the server sent.
 - `RequestID` finds the call in the log of the server.
-- `Position()` is the number of the change, and `Span()` is the wrong part of the query.
+- `Position()` is the number of the change, or of the line in a [load](#load), and `Span()` is the wrong part of the query.
 - The text of an error has no value, no token and no address.
 - `ServerMessage()` and `ServerHint()` return the text of the server. It can have names of collections, fields and
   choices, and names from your request. Do not log it, and do not show it to other people.
@@ -600,17 +842,20 @@ slower.
 | --- | --- |
 | Time for a connection, and again for its TLS handshake | 5 s, or `WithConnectTimeout` |
 | Time for a call with its repetitions, and for all runs of `Edit` | 40 s, or `WithTimeout` |
-| Time for a call with a file | 150 s, or `WithTimeout` |
+| Time for a call with a file, and for a load | 150 s, or `WithTimeout` |
+| Time for an export | 11 minutes |
 | Connections | 64 |
 | Size of a request | 4 MiB, or 1 MiB on a server with less than 512 MiB of memory |
 | Records that one write reads and writes, counted by the server | 128 MiB |
 | Time in which the server starts the changes of one write | 30 s |
 | Size of a file | 25 MiB |
+| Size of a load | 256 MiB, or `LoadBytes` of `Info` |
+| Size of one row of an export | 9 MiB |
 | Size of an answer | 17 MiB |
 | Rows, columns and values in the answer to a query | 100,000, 10,000 and 4,000,000 |
 | Field values in the answer to a history, a write or a `DryRun`, with the types of the fields | 1,000,000 |
-| Entries of a history, and records of one change or a `DryRun` | 10,000 |
-| Names in one object of an answer, but not in a `json` value | 10,000 |
+| Entries of a history, notes of a `Recall`, and records of one change or a `DryRun` | 10,000 |
+| Names in one object of an answer, but not in a `json` value or the labels of a load | 10,000 |
 | Parameters of a query | 1,000 |
 | Values in the list of a parameter | 10,000 |
 | Runs of the function of `Edit` | 5 |
@@ -627,8 +872,10 @@ When a write needs more than 128 MiB or 30 s, the server saves nothing. The erro
 
 The client repeats a read at most two times: after a broken connection, and after the status 429 or 503 when the answer
 has the header `Retry-After`. It waits for the time in this header, at most 10 s, and never longer than the time of the
-call. The reads are `Info`, `Describe`, `Query`, `History`, `DownloadFile`, `Health` and `Ready`. A busy server is an answer for
-`Ready`, so this call does not wait for it. The client repeats no upload, no backup and no `DryRun`, and a write only
+call. The reads are `Info`, `Schema`, `Describe`, `Query`, `History`, `Recall`, `DownloadFile`, `Health` and `Ready`. A busy
+server is an answer for `Ready`, so this call does not wait for it. It also
+repeats an [export](#export) that has not started. The client repeats no upload, no backup, no `Remember`, no `DryRun` and
+no `DryRunLoad`, and a write only
 with [`WithWriteKeys(true)`](#repeat-a-write-safely). `Edit` makes a new write after it has read the record again, and
 only when the server told that the earlier one saved nothing.
 
@@ -641,5 +888,5 @@ scripts/check.sh /path/to/go /path/to/lobster
 The first argument is the program `go`, and the second is the program `lobster`. The script downloads nothing. It runs
 the checks of the code and all tests, and fails when a test did not run.
 
-The six examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
+The examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo
 shop, and another one compares them with this page.

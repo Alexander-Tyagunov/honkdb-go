@@ -117,7 +117,7 @@ func startCaseServer(t *testing.T, options []string, more []any) *caseServer {
 	}
 	readStrict(t, "setup.json", &setup)
 	server := &caseServer{
-		&realServer{database: filepath.Join(t.TempDir(), "test.lobster"), bin: bin, log: &bytes.Buffer{}},
+		&realServer{database: filepath.Join(t.TempDir(), "test.lobster"), bin: bin},
 		map[string]string{}, map[string]*Client{},
 	}
 	server.run(t, "new", server.database)
@@ -387,6 +387,53 @@ func plain(value any) any {
 	return value
 }
 
+// callLoad sends a load whose lines are objects that the client can make.
+func (s *caseServer) callLoad(ctx context.Context, client *Client, c conformanceCase) (rows int, err error, ok bool) {
+	text, isText := c.Parts[0].(string)
+	if len(c.Parts) != 1 || !isText || len(c.Headers) > 0 {
+		return 0, nil, false
+	}
+	var changes []Change
+	var options []LoadOption
+	isDryRun := false
+	for i, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		reader := json.NewDecoder(strings.NewReader(line))
+		reader.UseNumber()
+		var members map[string]any
+		if !hasUniqueNames([]byte(line)) || reader.Decode(&members) != nil {
+			return 0, nil, false
+		}
+		members, _ = plain(members).(map[string]any)
+		op, isChange := members["op"].(string)
+		if isChange != (i > 0) {
+			return 0, nil, false
+		}
+		if isChange {
+			delete(members, "op")
+			changes = append(changes, Operation(op, members))
+			continue
+		}
+		for name, value := range members {
+			switch name {
+			case "dry_run":
+				isDryRun = value.(bool)
+			case "reason":
+				options = append(options, LoadReason(value.(string)))
+			case "create":
+				options = append(options, LoadCreate(value.(map[string]any)))
+			default:
+				return 0, nil, false
+			}
+		}
+	}
+	if isDryRun {
+		_, err = client.DryRunLoad(ctx, changes, options...)
+	} else {
+		_, err = client.Load(ctx, changes, options...)
+	}
+	return 0, err, true
+}
+
 // callClient sends the request of a case with the public methods of the client. It returns false for a request that they
 // cannot make, such as one with an unknown member.
 func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows int, err error, ok bool) {
@@ -457,6 +504,54 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 			_, err = client.Write(ctx, changes, nil)
 		}
 		return 0, err, true
+	case " /v1/recall":
+		if !only("text", "topic", "about", "space", "pinned", "from_others", "limit", "max_bytes", "vector") {
+			return 0, nil, false
+		}
+		var options []RecallOption
+		for name, value := range body {
+			if value == nil {
+				return 0, nil, false
+			}
+			options = append(options, recallPart(name, value))
+		}
+		_, err = client.Recall(ctx, options...)
+		return 0, err, true
+	case " /v1/pattern":
+		if !only("pattern", "values", "column") {
+			return 0, nil, false
+		}
+		var options []PatternOption
+		if values, hasValues := body["values"].([]any); hasValues {
+			options = append(options, func(request map[string]any) { request["values"] = values })
+		}
+		if column, hasColumn := body["column"].(map[string]any); hasColumn {
+			options = append(options, PatternField(column["collection"].(string), column["field"].(string)))
+		}
+		_, err = client.TryPattern(ctx, body["pattern"].(string), options...)
+		return 0, err, true
+	case "GET /v1/schema":
+		_, err = client.Schema(ctx)
+		return 0, err, true
+	case " /v1/export":
+		if !only("query", "params", "zone") {
+			return 0, nil, false
+		}
+		params, _ := body["params"].(map[string]any)
+		zone, _ := body["zone"].(string)
+		export, err := client.Export(ctx, Query{Text: body["query"].(string), Params: params, Zone: zone})
+		if err != nil {
+			return 0, err, true
+		}
+		for _, failed := range export.Rows() {
+			if failed != nil {
+				return rows, failed, true
+			}
+			rows++
+		}
+		return rows, nil, true
+	case " /v1/load":
+		return s.callLoad(ctx, client, c)
 	case " /v1/history":
 		number, _ := body["limit"].(int64)
 		if !only("limit", "collection", "id") || body["limit"] != nil && number == 0 {
@@ -552,13 +647,25 @@ func (c conformanceCase) hasWrongID() bool {
 	return false
 }
 
+// loadLines returns the changes of a load.
+func (c conformanceCase) loadLines() (lines []map[string]any) {
+	for _, part := range c.Parts {
+		text, _ := part.(string)
+		for line := range strings.SplitSeq(text, "\n") {
+			var change map[string]any
+			if json.Unmarshal([]byte(line), &change) == nil {
+				lines = append(lines, change)
+			}
+		}
+	}
+	return lines
+}
+
 // hasEmptyExpected tells if a write has an expected without a value. The client refuses it before the server can.
 func (c conformanceCase) hasEmptyExpected() bool {
 	var body struct{ Changes []map[string]any }
-	if json.Unmarshal(c.JSON, &body) != nil {
-		return false
-	}
-	for _, change := range body.Changes {
+	_ = json.Unmarshal(c.JSON, &body)
+	for _, change := range append(body.Changes, c.loadLines()...) {
 		if expected, isGiven := change["expected"]; isGiven {
 			if values, ok := expected.(map[string]any); expected == nil || ok && len(values) == 0 {
 				return true
@@ -569,12 +676,26 @@ func (c conformanceCase) hasEmptyExpected() bool {
 }
 
 // isRefusedByClient tells about the other requests that the client refuses before the server can: a fill without a value
-// or with a null, and a hash of another form.
+// or with a null, a hash of another form, a part of a note that is blank, and a forget without a version.
 func (c conformanceCase) isRefusedByClient() bool {
-	var body struct{ Changes []map[string]any }
+	var body struct {
+		Changes []map[string]any
+		Space   *string
+	}
 	_ = json.Unmarshal(c.JSON, &body)
+	if body.Space != nil && isBlank(*body.Space) {
+		return true
+	}
 	for _, change := range body.Changes {
 		if fill, isGiven := change["fill"]; isGiven && hasWrongFill(fill) {
+			return true
+		}
+		for _, name := range []string{"also", "space", "source"} {
+			if text, isText := change[name].(string); isText && isBlank(text) {
+				return true
+			}
+		}
+		if change["op"] == opForget && change["version"] == nil {
 			return true
 		}
 	}
@@ -617,6 +738,8 @@ func (c conformanceCase) clientProblem(rows int, err error) string {
 		kind = ErrRecordChanged
 	case codeRoles:
 		kind = ErrRolesCanUse
+	case codeNote:
+		kind = ErrNoteExists
 	}
 	if !errors.Is(err, kind) {
 		return fmt.Sprintf("the client has the kind %v", failed.Kind)
@@ -738,7 +861,7 @@ func TestConformanceReads(t *testing.T) {
 			isRead[method+" "+path] = text == "x-read: true"
 		}
 	}
-	if len(isRead) != 14 {
+	if len(isRead) != 16 {
 		t.Errorf("openapi.yaml has %d calls with x-read", len(isRead))
 	}
 	var mu sync.Mutex
@@ -762,6 +885,14 @@ func TestConformanceReads(t *testing.T) {
 		"write":    func() error { _, err := client.Write(ctx, []Change{Delete("a", 1)}, nil); return err },
 		"dry run":  func() error { _, err := client.DryRun(ctx, []Change{Delete("a", 1)}, nil); return err },
 		"history":  func() error { _, err := client.History(ctx, HistoryRequest{}); return err },
+		"recall":   func() error { _, err := client.Recall(ctx); return err },
+		"pattern":  func() error { _, err := client.TryPattern(ctx, "a"); return err },
+		"schema":   func() error { _, err := client.Schema(ctx); return err },
+		"export":   func() error { _, err := client.Export(ctx, Query{Text: "a"}); return err },
+		"load":     func() error { _, err := client.Load(ctx, nil); return err },
+		"dry load": func() error { _, err := client.DryRunLoad(ctx, nil); return err },
+		"remember": func() error { _, err := client.Remember(ctx, "a", "b"); return err },
+		"forget":   func() error { return client.Forget(ctx, 1, 1, nil) },
 		"upload":   func() error { _, err := client.UploadFile(ctx, place, NewFile{Name: "a"}); return err },
 		"download": func() error { _, err := client.DownloadFile(ctx, place); return err },
 		"backup":   func() error { _, err := client.Backup(ctx); return err },
@@ -783,7 +914,7 @@ func TestConformanceReads(t *testing.T) {
 			repeated++
 		}
 	}
-	if repeated != 6 {
+	if repeated != 10 {
 		t.Errorf("the client repeated %d calls", repeated)
 	}
 }

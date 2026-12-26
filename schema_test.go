@@ -108,13 +108,12 @@ func TestAddFields_NobodyDecidesForThePerson(t *testing.T) {
 
 func TestAddFields_Answers(t *testing.T) {
 	answer, isRepeated := "", false
-	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	client := serveRepeats(t, func(w http.ResponseWriter, _ *http.Request) {
 		if isRepeated {
 			w.Header().Set("Lobster-Replayed", "yes")
 		}
 		answerJSON(w, answer)
 	})
-	client := newClient(t, server.URL)
 	const dry, saved = `{"committed":false,"dry_run":true,"more":0,"records":[]`, `{"committed":true,"inserted_ids":["1"]`
 	changes := insertMark()
 	dryRun := func(members string) (*DryRunResult, error) {

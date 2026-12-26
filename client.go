@@ -50,10 +50,10 @@ func (c *Client) Format(f fmt.State, _ rune) { hidden(f, "lobsterdb.Client") }
 func (c *Client) LogValue() slog.Value { return slog.StringValue("lobsterdb.Client") }
 
 type settings struct {
-	connect, call, file time.Duration
-	roots               *x509.CertPool
-	reuse, writeKeys    bool
-	now                 func() moment
+	connect, call, file, export time.Duration
+	roots                       *x509.CertPool
+	reuse, writeKeys            bool
+	now                         func() moment
 }
 
 // Option changes a setting of a new [Client].
@@ -129,7 +129,7 @@ func New(address, token string, options ...Option) (*Client, error) {
 		return nil, err
 	}
 	set := settings{
-		connect: connectTimeout, call: callTimeout, file: fileTimeout,
+		connect: connectTimeout, call: callTimeout, file: fileTimeout, export: exportTime,
 		reuse: true, writeKeys: usesWriteKeys, now: thisMoment,
 	}
 	for _, option := range options {
@@ -202,18 +202,19 @@ func (c *Client) query(ctx context.Context, request map[string]any) (answer, *Re
 func (c *Client) Write(
 	ctx context.Context, changes []Change, options *WriteOptions,
 ) (*WriteResult, error) {
-	return c.write(ctx, changes, options, c.calls.set.now())
+	return c.write(ctx, call{op: "write", start: c.calls.set.now()}, changes, options)
 }
 
-// write is Write for a call that began at start.
+// write is Write for a call with its own name and start.
 func (c *Client) write(
-	ctx context.Context, changes []Change, options *WriteOptions, start moment,
+	ctx context.Context, call call, changes []Change, options *WriteOptions,
 ) (*WriteResult, error) {
 	request, err := writeRequest(changes, options, false)
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := jsonCall(call{op: "write", path: "/v1/write", start: start}, request)
+	call.path = "/v1/write"
+	prepared, err := jsonCall(call, request)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +225,7 @@ func (c *Client) write(
 		return nil, failed
 	}
 	fields := newFieldLimit()
-	return written("write", got.body, func() (*WriteResult, bool) {
+	return written(call.op, got.body, func() (*WriteResult, bool) {
 		return readSaved(got, sent, fields)
 	}, fields)
 }
@@ -261,13 +262,14 @@ func readSaved(got answer, sent asked, fields *limit) (*WriteResult, bool) {
 		Renamed     json.RawMessage `json:"renamed"`
 		SchemaKept  bool            `json:"schema_kept"`
 		Note        string          `json:"note"`
+		Notes       json.RawMessage `json:"notes"`
 	}
 	if decode("write", got.body, &answer) != nil || !answer.Committed || answer.Change < 0 {
 		return nil, false
 	}
 	saved := &WriteResult{
 		Change: answer.Change, Triggers: answer.Triggers, RequestID: got.requestID(),
-		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete, Replayed: isReplayed(got.header),
+		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete, Replayed: got.isReplayed,
 		Note: answer.Note, Other: otherMembers(got.body, &answer),
 	}
 	if answer.SchemaKept || !saved.Replayed {
@@ -287,7 +289,10 @@ func readSaved(got answer, sent asked, fields *limit) (*WriteResult, bool) {
 	saved.AddedFields, saved.SecondLinks, hasLists = readNewFields(answer.AddedFields, answer.SecondLinks, sent.addsFields, fields)
 	var hasRenamed bool
 	saved.Renamed, hasRenamed = readRenamed(answer.Renamed, sent.renames || isReplayed, fields)
-	return saved, hasIDs && hasTypes && hasDefaults && hasLists && hasRenamed && hasUniqueNames(answer.Triggers)
+	var hasNotes bool
+	saved.Notes, hasNotes = readSavedNotes(answer.Notes, sent, false, isReplayed)
+	return saved, hasIDs && hasTypes && hasDefaults && hasLists && hasRenamed && hasNotes &&
+		hasUniqueNames(answer.Triggers)
 }
 
 // DryRun checks the changes and shows what they would do. It saves nothing. options can be nil.
@@ -318,6 +323,7 @@ func (c *Client) DryRun(
 		Older       string          `json:"older_versions"`
 		Risk        string          `json:"reuse_risk"`
 		SchemaKept  bool            `json:"schema_kept"`
+		Notes       json.RawMessage `json:"notes"`
 	}
 	if decode("dry run", got.body, &answer) != nil || answer.Committed || !answer.DryRun {
 		// Without a clear word that this was a dry run, nothing shows that the changes were not saved.
@@ -329,13 +335,15 @@ func (c *Client) DryRun(
 	added, links, hasLists := readNewFields(answer.AddedFields, answer.SecondLinks, sent.addsFields, fields)
 	renamed, hasRenamed := readRenamed(answer.Renamed, sent.renames, fields)
 	roles, hasRoles := toldTexts(answer.Roles, fields)
-	if !ok || !hasTypes || !hasLists || !hasRenamed || !hasRoles || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
+	notes, hasNotes := readSavedNotes(answer.Notes, sent, true, false)
+	if !ok || !hasTypes || !hasLists || !hasRenamed || !hasRoles || !hasNotes || answer.More < 0 ||
+		!hasUniqueNames(answer.Triggers) {
 		return nil, wrongAnswer("dry run", got.body, most, fields)
 	}
 	return &DryRunResult{
 		Records: records, More: answer.More, Triggers: answer.Triggers, AddedFields: added, SecondLinks: links,
 		Renamed: renamed, RolesChanged: roles, Outside: answer.Outside, OlderVersions: answer.Older, ReuseRisk: answer.Risk,
-		SchemaKept: answer.SchemaKept, Other: otherMembers(got.body, &answer), RequestID: got.requestID(),
+		SchemaKept: answer.SchemaKept, Notes: notes, Other: otherMembers(got.body, &answer), RequestID: got.requestID(),
 	}, nil
 }
 

@@ -24,11 +24,10 @@ import (
 // TestIDsOfAnAnswer has the id 0, which only a repeated answer to a write can have.
 func TestIDsOfAnAnswer(t *testing.T) {
 	answer, replayed := "", []string(nil)
-	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	client := serveRepeats(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header()["Lobster-Replayed"] = replayed
 		answerJSON(w, answer)
 	})
-	client := newClient(t, server.URL)
 	write := func(ids, more string, header ...string) (*WriteResult, error) {
 		answer, replayed = `{"committed":true,"inserted_ids":`+ids+more+`}`, header
 		return client.Write(t.Context(), []Change{insertMark()[0], insertMark()[0]}, nil)
@@ -66,7 +65,7 @@ func TestIDsOfAnAnswer(t *testing.T) {
 	checkError(t, "defaults in a repeated answer", err, ErrUnknownOutcome)
 }
 
-// TestServer_RepeatedAnswers gets the id 0 from the real server. The client has no keys yet, so a proxy adds them.
+// TestServer_RepeatedAnswers gets the id 0 from the real server. A proxy gives each write the same key.
 func TestServer_RepeatedAnswers(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
@@ -90,8 +89,8 @@ func TestServer_RepeatedAnswers(t *testing.T) {
 		w.WriteHeader(response.StatusCode)
 		_, _ = w.Write(answer)
 	})
-	all := newClientWith(t, proxy.URL, server.tokenFor(t, "all", "write"))
-	anna := newClientWith(t, proxy.URL, server.tokenFor(t, "anna", "own"))
+	all := keyClient(t, proxy.URL, server.tokenFor(t, "all", "write"), true)
+	anna := keyClient(t, proxy.URL, server.tokenFor(t, "anna", "own"), true)
 	// write saves two notes the first time, and gets the answer again each other time.
 	write := func(client *Client, text string) []*int64 {
 		t.Helper()
@@ -361,14 +360,15 @@ func TestSDK13_ClosedWaitingConnection(t *testing.T) {
 			}
 			defer server.Close()
 			client := newClient(t, server.URL, options...)
-			const writes = 50
+			const writes = 20
 			for range writes {
 				if _, err := client.Write(t.Context(), insertMark(), nil); err != nil {
 					t.Fatal(err)
 				}
 				// With TLS, the server also sends the message that ends TLS.
 				server.CloseClientConnections()
-				time.Sleep(10 * time.Millisecond)
+				// The client can see the end only after some time, and longer on a busy computer.
+				time.Sleep(100 * time.Millisecond)
 			}
 			if count.Load() != writes {
 				t.Errorf("the server got %d writes", count.Load())

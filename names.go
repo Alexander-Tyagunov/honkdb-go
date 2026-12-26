@@ -25,11 +25,15 @@ const askForLess = ". Ask for fewer rows, fields or entries"
 const maxNames = 10_000
 
 // apiNames are the names that the client reads in an answer.
-var apiNames = strings.Fields(`added_fields after at before by change changes code collection columns committed defaults
-	defaults_complete dry_run elapsed_us end error field file filled hint id idempotency inserted_ids links_changed message
-	more name note older_versions outside plan position reason record records renamed reuse_risk roles_changed
+var apiNames = strings.Fields(`about access added_fields after also at auto before breaks by caller can_remember change changed changes checks
+	choices code collection collections column columns committed computed condition count created cut database_role days
+	default default_expression defaults defaults_complete deleted dry_run elapsed_us empty end error examples expression
+	field fields file filled fits from_others hint history id idempotency indexed inserted inserted_ids is_filtered level
+	limits links links_changed load_bytes memory message more name note notes older_versions outside parts pinned plan
+	position reason record records refs refs_complete renamed request_bytes required reuse_risk role roles_changed
 	roles_not_changed rows rules rules_changed scanned schema schema_changes schema_kept second_links seconds sha256 size
-	start states stats target to triggers truncated type types undoes use version visible_to_roles writable_by_roles`)
+	source space start states stats stops_at target text to topic triggers truncated type types undoes unique
+	unique_together until updated use values version visible_to_roles writable_by_roles zone`)
 
 // names tells about the names in JSON.
 type names int

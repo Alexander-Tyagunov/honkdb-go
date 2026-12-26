@@ -46,13 +46,24 @@ func encodeChange(change Change) (map[string]any, error) {
 		if name == "expected" && isEmpty(value) {
 			return nil, refuse("expected needs at least one value. Without a comparison, leave it out")
 		}
+		if label, isText := textOf(value); name == "ref" && (!isText || isBlank(label)) {
+			return nil, refuse("a label must be a text that is not empty. Without one, leave it out")
+		}
 		if name == "fill" && change.op == opAddFields && hasWrongFill(value) {
 			return nil, refuse("fill needs at least one value, and no null. Without values, leave it out")
 		}
 		if name == reuseNames && !hasNames(value) {
 			return nil, refuse("a list of names to use again needs at least one name. Without one, leave it out")
 		}
+		if change.op == opRemember || change.op == opForget {
+			if err := checkNote(change.op, name, value); err != nil {
+				return nil, err
+			}
+		}
 		encoded[name] = value
+	}
+	if _, hasVersion := encoded["version"]; change.op == opForget && !hasVersion {
+		return nil, checkNote(change.op, "version", nil)
 	}
 	encoded["op"] = change.op
 	return encoded, nil
@@ -128,6 +139,11 @@ func encodeValue(value any, depth int) (any, error) {
 	case Decimal:
 		// The server reads a JSON number as a float, which loses digits.
 		return v.String(), nil
+	case RecordRef:
+		if v.label == "" {
+			return nil, refuse("a label must not be empty")
+		}
+		return map[string]any{"ref": v.label}, nil
 	case Date:
 		if _, err := ParseDate(v.String()); err != nil {
 			return nil, err

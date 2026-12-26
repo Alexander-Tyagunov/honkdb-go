@@ -71,7 +71,7 @@ func (s *keyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		step = s.steps[len(s.writes)]
 	}
 	key := r.Header.Get(keyHeader)
-	if len(r.Header[keyHeader]) > 1 || r.URL.Path != "/v1/write" {
+	if len(r.Header[keyHeader]) > 1 || r.URL.Path != "/v1/write" && r.URL.Path != "/v1/load" {
 		s.Errorf("%s with the keys %q", r.URL.Path, r.Header[keyHeader])
 	}
 	s.writes = append(s.writes, keyWrite{
@@ -175,6 +175,18 @@ func (s *keyServer) withReads(reads *editServer) *Client {
 func serveKeys(t *testing.T, handler http.HandlerFunc, options ...Option) *Client {
 	t.Helper()
 	return newClient(t, serve(t, handler).URL, append([]Option{WithWriteKeys(true)}, options...)...)
+}
+
+// serveRepeats is serveKeys with an answer that the server keeps keys. The handler gets all other requests.
+func serveRepeats(t *testing.T, handler http.HandlerFunc) *Client {
+	t.Helper()
+	return serveKeys(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			answerJSON(w, withKeys)
+			return
+		}
+		handler(w, r)
+	})
 }
 
 func writeMark(client *Client) (*WriteResult, error) {
