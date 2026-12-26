@@ -238,10 +238,16 @@ can be `nil`, because the server does not tell each token the next id. `Reason` 
 the server does not tell the id. The server does this only when it repeats an earlier answer, see
 [Repeat a write safely](#repeat-a-write-safely).
 
-`Undo` takes back an earlier change. `Operation` sends each other operation of the server, such as `create_collection`.
+`Undo` takes back an earlier change of records. When that change also changed the schema, `saved.SchemaKept` points to
+true: the records have their earlier values, and the schema stays as it is.
+
+`Operation` sends each other operation of the server, such as `create_collection`.
 [Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#make-a-collection) shows the
 operations that change the schema, and
 [Writes](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#writes) the others.
+
+After the operations `purge` and `remove_history`, `saved.Note` has a text with the next steps. Show it to the person who
+erases the data, because old copies and backups still have the data.
 
 `saved.Other` and `preview.Other` have the members of the answer that this version does not read, such as those of a later
 server.
@@ -296,7 +302,10 @@ write can be saved twice.
 
 `saved.Replayed` is true when the answer is a repeated one. Such an answer has no `Defaults`, and the pointer to the id of
 a new record can be `nil`. After an `AddFields`, `AddedFields` and `SecondLinks` are "not told", see
-[Add a field](#add-a-field).
+[Add a field](#add-a-field). `Renamed` is "not told" too, and `SchemaKept` is `nil`.
+
+After `ErrSavedAnswerUnavailable`, **the write is saved. Do not send it again.** The server cannot show the answer any
+more, for example because the token has fewer rights now. `Edit` stops too and does not call the function again.
 
 `ErrUnknownOutcome` stays possible, for example when all tries fail. **Look before you call `Write` again**, because a
 new call has a new key, so the server cannot know that it is the same write.
@@ -391,6 +400,38 @@ canAdd := err == nil && slices.Contains(info.SchemaChanges, "add_fields")
 
 `Info` also has the version of the server, and in `KeyLife` how long it keeps the key of a write. The client does not call
 `Info` before `AddFields`.
+
+## Rename a field or a collection
+
+`RenameField` and `RenameCollection` give a new name. The records do not change. This needs a token with the role `write`
+or `admin`. When the rename changes a role, a trigger or a scheduled action, only the role `admin` can do it, and others
+get `ErrAuth` with the code `owner_only`.
+
+```text
+lobsterdb.RenameField("customers", "phone", "mobile")
+lobsterdb.RenameCollection("customers", "clients")
+```
+
+**Make a backup first.** After the first rename in a database, earlier versions of LobsterDB cannot open it.
+
+**Each program, query, import and chart with the old name fails afterwards** with the code `unknown_name`. So call
+`DryRun` first and show the result to the person who decides:
+
+- `Renamed.Get()` returns the new names and if the server told them. Each one has the number of saved rules and links
+  that change with it. A token with the role `admin` also gets the names of these rules.
+- `Outside` is a text about what keeps the old name, and `OlderVersions` one about the file.
+- `RolesChanged` has the roles that can show something else. The server tells them only to the role `admin`.
+
+In a repeated answer, `Renamed` is "not told", see [Repeat a write safely](#repeat-a-write-safely). The new names are
+saved then too. `Undo` does not take a rename back. Send a second one with the old name.
+
+The old name stays reserved, so that an old program gets an error and not the data of another field. When you give it to
+another field or collection, the error is `ErrRequest` with the code `name_retired`. **Take another name.** Only the
+owner of the database can decide to use the old one again: `ReuseNames` of a change does it, and it needs the role
+`admin`. A program that still uses the name then reads and writes the other data. The client never adds this itself.
+
+The rules are in
+[Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#rename-a-field-or-a-collection).
 
 ## Files
 
@@ -505,6 +546,7 @@ Each error is an `*Error` and has one kind. Compare the kind with `errors.Is`:
 | `ErrServer` | the server failed. After a write, this is only a full disk, and nothing was saved |
 | `ErrProtocol` | the answer is not one of this API, or it is too large |
 | `ErrUnknownOutcome` | a write was sent, and there is no clear answer. **It can be saved** |
+| `ErrSavedAnswerUnavailable` | the write is saved, but the server cannot show its answer. Do not send it again, see [Repeat a write safely](#repeat-a-write-safely) |
 
 - `Code` is the reason for programs, such as `not_unique`. Four codes come only from the client. `repeated_name` is for
   an answer with an object that has a name two times, because two programs can read it in two ways. `answer_too_large`

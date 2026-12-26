@@ -26,9 +26,10 @@ const maxNames = 10_000
 
 // apiNames are the names that the client reads in an answer.
 var apiNames = strings.Fields(`added_fields after at before by change changes code collection columns committed defaults
-	defaults_complete dry_run elapsed_us end error field file filled hint id idempotency inserted_ids message more name
-	plan position reason record records rows scanned schema schema_changes second_links seconds sha256 size start states
-	stats target triggers truncated type types undoes use version visible_to_roles writable_by_roles`)
+	defaults_complete dry_run elapsed_us end error field file filled hint id idempotency inserted_ids links_changed message
+	more name note older_versions outside plan position reason record records renamed reuse_risk roles_changed
+	roles_not_changed rows rules rules_changed scanned schema schema_changes schema_kept second_links seconds sha256 size
+	start states stats target to triggers truncated type types undoes use version visible_to_roles writable_by_roles`)
 
 // names tells about the names in JSON.
 type names int

@@ -11,6 +11,11 @@ The first version of the client, for LobsterDB 0.2.0 or later and version 1 of i
 - `AddFields`: new fields for a collection that has records. A dry run tells which roles of the database would get them.
   Without the decision of a person in `RolesCanUse`, the error is `ErrRolesCanUse`. `AddedFields` and `SecondLinks` of
   a write and a dry run are "not told" when the answer does not have the new fields.
+- `RenameField` and `RenameCollection`. A dry run tells which rules, links and roles change. An old name stays reserved:
+  only `ReuseNames` with a token that has the role `admin` uses it again. LobsterDB 0.2.0 without this part and earlier
+  versions cannot open the database after the first rename.
+- `ErrSavedAnswerUnavailable`: the write is saved, and the server cannot show its answer again.
+- `SchemaKept` after an `Undo`, `Note` after erased data, and `Renamed` in an entry of the history.
 - `UploadFileExpecting` with `ExpectFile` or `ExpectNoFile` replaces only the file that the program read.
 - `SHA256` of a file in a result and in a download. A download with another content is an error with the code
   `file_hash_mismatch`.

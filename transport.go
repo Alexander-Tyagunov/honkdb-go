@@ -370,6 +370,10 @@ func refused(call call, response *http.Response, use *connUse) (answer, time.Dur
 		}
 		failed.RequestID = requestID(response.Header)
 	}
+	if call.key != "" && status == http.StatusConflict && failed.Code == codeSaved {
+		failed.Kind, failed.reason = ErrSavedAnswerUnavailable, isSaved
+		return answer{}, -1, failed
+	}
 	if failed.Code != "" {
 		failed.reason = failed.reasonOf(!call.isRead)
 	}

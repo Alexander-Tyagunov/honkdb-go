@@ -693,7 +693,7 @@ func TestServer_Conformance(t *testing.T) {
 }
 
 // TestConformanceCodes compares the codes after which a write saved nothing with x-known-codes in openapi.yaml. After
-// "internal", the server does not know what it saved.
+// "internal", the server does not know what it saved, and after "saved_answer_unavailable" the write is saved.
 func TestConformanceCodes(t *testing.T) {
 	contract, err := os.ReadFile("conformance/openapi.yaml")
 	if err != nil {
@@ -709,7 +709,7 @@ func TestConformanceCodes(t *testing.T) {
 		}
 		codes = append(codes, strings.Split(list, ", ")...)
 	}
-	want := append([]string{codeInternal}, knownCodes...)
+	want := append([]string{codeInternal, codeSaved}, knownCodes...)
 	slices.Sort(codes)
 	slices.Sort(want)
 	if !slices.Equal(codes, want) {

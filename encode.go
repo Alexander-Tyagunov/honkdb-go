@@ -49,6 +49,9 @@ func encodeChange(change Change) (map[string]any, error) {
 		if name == "fill" && change.op == opAddFields && hasWrongFill(value) {
 			return nil, refuse("fill needs at least one value, and no null. Without values, leave it out")
 		}
+		if name == reuseNames && !hasNames(value) {
+			return nil, refuse("a list of names to use again needs at least one name. Without one, leave it out")
+		}
 		encoded[name] = value
 	}
 	encoded["op"] = change.op

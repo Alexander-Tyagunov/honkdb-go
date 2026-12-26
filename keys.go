@@ -168,6 +168,9 @@ func (t *transport) write(caller context.Context, call call) (got answer, failed
 		if failed == nil {
 			return got, nil
 		}
+		if failed.Kind == ErrSavedAnswerUnavailable {
+			return answer{}, failed // This is as clear as a 200, also after an open write.
+		}
 		if open == nil && failed.Kind == ErrUnknownOutcome {
 			open = failed
 		}

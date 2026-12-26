@@ -218,14 +218,14 @@ func (c *Client) write(
 		return nil, err
 	}
 	// The caller can change the list while the call runs.
-	addsFields := hasAddFields(changes)
+	sent := askedBy(changes)
 	got, failed := c.calls.write(ctx, prepared)
 	if failed != nil {
 		return nil, failed
 	}
 	fields := newFieldLimit()
 	return written("write", got.body, func() (*WriteResult, bool) {
-		return readSaved(got, len(changes), addsFields, fields)
+		return readSaved(got, sent, fields)
 	}, fields)
 }
 
@@ -246,8 +246,8 @@ func written[T any](op string, body []byte, read func() (T, bool), limits ...*li
 	return got, nil
 }
 
-// readSaved reads the answer to a write with this number of changes. addsFields tells if one of them is an add_fields.
-func readSaved(got answer, changes int, addsFields bool, fields *limit) (*WriteResult, bool) {
+// readSaved reads the answer to a write.
+func readSaved(got answer, sent asked, fields *limit) (*WriteResult, bool) {
 	var answer struct {
 		Committed   bool            `json:"committed"`
 		InsertedIDs json.RawMessage `json:"inserted_ids"`
@@ -258,6 +258,9 @@ func readSaved(got answer, changes int, addsFields bool, fields *limit) (*WriteR
 		Triggers    json.RawMessage `json:"triggers"`
 		AddedFields json.RawMessage `json:"added_fields"`
 		SecondLinks json.RawMessage `json:"second_links"`
+		Renamed     json.RawMessage `json:"renamed"`
+		SchemaKept  bool            `json:"schema_kept"`
+		Note        string          `json:"note"`
 	}
 	if decode("write", got.body, &answer) != nil || !answer.Committed || answer.Change < 0 {
 		return nil, false
@@ -265,21 +268,26 @@ func readSaved(got answer, changes int, addsFields bool, fields *limit) (*WriteR
 	saved := &WriteResult{
 		Change: answer.Change, Triggers: answer.Triggers, RequestID: got.requestID(),
 		AreDefaultsCut: answer.IsComplete != nil && !*answer.IsComplete, Replayed: isReplayed(got.header),
-		Other: otherMembers(got.body, &answer),
+		Note: answer.Note, Other: otherMembers(got.body, &answer),
+	}
+	if answer.SchemaKept || !saved.Replayed {
+		saved.SchemaKept = &answer.SchemaKept
 	}
 	isReplayed := saved.Replayed
-	ids, hasIDs := list(answer.InsertedIDs, newLimit("ids", changes), readNewID(isReplayed))
+	ids, hasIDs := list(answer.InsertedIDs, newLimit("ids", sent.changes), readNewID(isReplayed))
 	records, hasTypes := newRecordReader(answer.Types, fields)
 	hasDefaults := true
 	if answer.Defaults != nil && isReplayed {
 		return nil, false
 	} else if answer.Defaults != nil {
-		saved.Defaults, hasDefaults = list(answer.Defaults, newLimit("defaults", changes), records.defaults)
+		saved.Defaults, hasDefaults = list(answer.Defaults, newLimit("defaults", sent.changes), records.defaults)
 	}
 	saved.InsertedIDs = ids
 	var hasLists bool
-	saved.AddedFields, saved.SecondLinks, hasLists = readNewFields(answer.AddedFields, answer.SecondLinks, addsFields, fields)
-	return saved, hasIDs && hasTypes && hasDefaults && hasLists && hasUniqueNames(answer.Triggers)
+	saved.AddedFields, saved.SecondLinks, hasLists = readNewFields(answer.AddedFields, answer.SecondLinks, sent.addsFields, fields)
+	var hasRenamed bool
+	saved.Renamed, hasRenamed = readRenamed(answer.Renamed, sent.renames || isReplayed, fields)
+	return saved, hasIDs && hasTypes && hasDefaults && hasLists && hasRenamed && hasUniqueNames(answer.Triggers)
 }
 
 // DryRun checks the changes and shows what they would do. It saves nothing. options can be nil.
@@ -290,7 +298,7 @@ func (c *Client) DryRun(
 	if err != nil {
 		return nil, err
 	}
-	addsFields := hasAddFields(changes)
+	sent := askedBy(changes)
 	got, err := c.postJSON(ctx, call{op: "dry run", path: "/v1/write", isRead: true}, request)
 	if err != nil {
 		return nil, err
@@ -304,6 +312,12 @@ func (c *Client) DryRun(
 		Triggers    json.RawMessage `json:"triggers"`
 		AddedFields json.RawMessage `json:"added_fields"`
 		SecondLinks json.RawMessage `json:"second_links"`
+		Renamed     json.RawMessage `json:"renamed"`
+		Roles       json.RawMessage `json:"roles_changed"`
+		Outside     string          `json:"outside"`
+		Older       string          `json:"older_versions"`
+		Risk        string          `json:"reuse_risk"`
+		SchemaKept  bool            `json:"schema_kept"`
 	}
 	if decode("dry run", got.body, &answer) != nil || answer.Committed || !answer.DryRun {
 		// Without a clear word that this was a dry run, nothing shows that the changes were not saved.
@@ -312,12 +326,16 @@ func (c *Client) DryRun(
 	most, fields := newLimit("records", maxEntries), newFieldLimit()
 	reader, hasTypes := newRecordReader(answer.Types, fields)
 	records, ok := list(answer.Records, most, reader.dryChange)
-	added, links, hasLists := readNewFields(answer.AddedFields, answer.SecondLinks, addsFields, fields)
-	if !ok || !hasTypes || !hasLists || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
+	added, links, hasLists := readNewFields(answer.AddedFields, answer.SecondLinks, sent.addsFields, fields)
+	renamed, hasRenamed := readRenamed(answer.Renamed, sent.renames, fields)
+	roles, hasRoles := toldTexts(answer.Roles, fields)
+	if !ok || !hasTypes || !hasLists || !hasRenamed || !hasRoles || answer.More < 0 || !hasUniqueNames(answer.Triggers) {
 		return nil, wrongAnswer("dry run", got.body, most, fields)
 	}
 	return &DryRunResult{
-		records, answer.More, answer.Triggers, added, links, otherMembers(got.body, &answer), got.requestID(),
+		Records: records, More: answer.More, Triggers: answer.Triggers, AddedFields: added, SecondLinks: links,
+		Renamed: renamed, RolesChanged: roles, Outside: answer.Outside, OlderVersions: answer.Older, ReuseRisk: answer.Risk,
+		SchemaKept: answer.SchemaKept, Other: otherMembers(got.body, &answer), RequestID: got.requestID(),
 	}, nil
 }
 
