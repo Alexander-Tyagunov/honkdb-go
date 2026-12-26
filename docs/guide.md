@@ -831,8 +831,8 @@ refuses an answer without this value, because it can belong to another request. 
 connection. LobsterDB 0.2.0 and later versions send the value. The client does not work with a server that does not. The
 value does not show who the server is. The certificate of `https` does that.
 
-The client uses a connection again. With `WithReuseConnections(false)`, each request gets a new connection. This is
-slower.
+The client uses a connection again, but not that of an export. With `WithReuseConnections(false)`, each request gets a
+new connection. This is slower.
 
 `Health` tells if the server runs, and `Ready` if it can answer queries. They do not send the token.
 

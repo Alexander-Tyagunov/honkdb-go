@@ -63,7 +63,10 @@ func (c *Client) Export(ctx context.Context, query Query) (*Export, error) {
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := jsonCall(call{op: "export", path: "/v1/export", isRead: true, canRepeat: true, isStream: true}, request)
+	// On its own connection, so that nothing of an export that ends in a wrong way can reach another call.
+	prepared, err := jsonCall(call{
+		op: "export", path: "/v1/export", isRead: true, canRepeat: true, isStream: true, isFresh: true,
+	}, request)
 	if err != nil {
 		return nil, err
 	}

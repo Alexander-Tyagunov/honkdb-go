@@ -141,6 +141,36 @@ func TestExport_Cut(t *testing.T) {
 	checkError(t, "neither chunks nor a length", err, ErrProtocol)
 }
 
+// No other call gets the connection of an export, whatever its answer was.
+func TestExport_Connection(t *testing.T) {
+	text, closed := "", make(chan bool, 9)
+	client := newClient(t, rawServer(t, func(c net.Conn, _ *http.Request) bool {
+		_, _ = io.WriteString(c, text)
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, err := c.Read(make([]byte, 1))
+		closed <- err == io.EOF
+		return false
+	}))
+	good := chunked(exportGood) + "0\r\n\r\n"
+	for name, test := range map[string]struct {
+		text   string
+		isGood bool
+	}{
+		"complete":         {good, true},
+		"no end line":      {chunked(exportHead+exportRows) + "0\r\n\r\n", false},
+		"an open end line": {chunked(strings.TrimSuffix(exportGood, "\n")) + "0\r\n\r\n", false},
+		"compressed":       {strings.Replace(good, "\r\n", "\r\nContent-Encoding: gzip\r\n", 1), false},
+	} {
+		text = test.text
+		if _, err := allRows(t.Context(), client); (err == nil) != test.isGood {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !<-closed {
+			t.Errorf("%s: the connection is open", name)
+		}
+	}
+}
+
 func TestExport_Tries(t *testing.T) {
 	var tries atomic.Int32
 	client := newClient(t, rawServer(t, func(c net.Conn, _ *http.Request) bool {
