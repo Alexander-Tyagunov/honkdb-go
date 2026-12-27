@@ -367,7 +367,7 @@ func TestExamples(t *testing.T) {
 			_, _ = io.WriteString(w, `{"columns":["id","name"],"types":["int","string"]}`+"\n"+`["1","Ann"]`+"\n"+`{"end":true,"rows":1}`+"\n")
 		case "POST /v1/load":
 			want = `{"reason":"import"}` + "\n" +
-				`{"collection":"orders","op":"insert","record":{"customer":1,"status":"new"},"ref":"first"}` + "\n" +
+				`{"collection":"orders","op":"insert","record":{"customer":1,"status":"open"},"ref":"first"}` + "\n" +
 				`{"collection":"items","op":"insert","record":{"order":{"ref":"first"},"product":1,"quantity":3}}` + "\n"
 			answerJSON(w, `{"committed":true,"inserted":2,"updated":0,"deleted":0,"refs":{"first":"9"}}`)
 		case "POST /v1/pattern":

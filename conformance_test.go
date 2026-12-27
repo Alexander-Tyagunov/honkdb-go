@@ -861,7 +861,7 @@ func TestConformanceReads(t *testing.T) {
 			isRead[method+" "+path] = text == "x-read: true"
 		}
 	}
-	if len(isRead) != 16 {
+	if len(isRead) != 19 {
 		t.Errorf("openapi.yaml has %d calls with x-read", len(isRead))
 	}
 	var mu sync.Mutex

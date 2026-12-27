@@ -648,7 +648,7 @@ if err != nil {
 defer db.Close()
 // Warning: this adds an order. Try it with the demo shop.
 saved, err := db.Load(context.Background(), []honkdb.Change{
-	honkdb.Insert("orders", honkdb.Record{"customer": 1, "status": "new"}).Ref("first"),
+	honkdb.Insert("orders", honkdb.Record{"customer": 1, "status": "open"}).Ref("first"),
 	honkdb.Insert("items", honkdb.Record{"order": honkdb.Ref("first"), "product": 1, "quantity": 3}),
 }, honkdb.LoadReason("import"))
 if errors.Is(err, honkdb.ErrUnknownOutcome) {
