@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bytes"
@@ -150,7 +150,7 @@ func decode(op string, body []byte, into any) error {
 // in a value of the type json and something else is wrong: the readers do not tell their reason. limits are those that
 // the readers used.
 func wrongAnswer(op string, body []byte, limits ...*limit) *Error {
-	failed := notLobster(op)
+	failed := notHonk(op)
 	if !utf8.Valid(body) || !isShallow(body, maxAnswerDepth) || !json.Valid(body) {
 		return failed
 	}

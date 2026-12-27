@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"net/http"
@@ -13,7 +13,7 @@ func TestInfo(t *testing.T) {
 	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
 		if status != 200 {
-			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Honk-Api-Version", "1")
 			w.WriteHeader(status)
 		}
 		answerJSON(w, answer)

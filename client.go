@@ -1,7 +1,7 @@
-// Package lobsterdb is the client for a LobsterDB server. It uses only the standard library.
+// Package honkdb is the client for a HonkDB server. It uses only the standard library.
 //
-//	db, err := lobsterdb.New("https://db.example.com", os.Getenv("LOBSTER_TOKEN"))
-//	result, err := db.Query(ctx, lobsterdb.Query{Text: "orders | sort -total | take 10"})
+//	db, err := honkdb.New("https://db.example.com", os.Getenv("HONK_TOKEN"))
+//	result, err := db.Query(ctx, honkdb.Query{Text: "orders | sort -total | take 10"})
 //
 // A [Client] is safe for many goroutines. Make one, and use it for the life of the program.
 //
@@ -10,7 +10,7 @@
 //
 // It connects only to the given address, uses no proxy, follows no redirect and always checks the
 // certificate. Plain http works only for this computer.
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -44,10 +44,10 @@ const (
 type Client struct{ calls *transport }
 
 // Format hides the address and the token for each verb.
-func (c *Client) Format(f fmt.State, _ rune) { hidden(f, "lobsterdb.Client") }
+func (c *Client) Format(f fmt.State, _ rune) { hidden(f, "honkdb.Client") }
 
 // LogValue hides them in log/slog.
-func (c *Client) LogValue() slog.Value { return slog.StringValue("lobsterdb.Client") }
+func (c *Client) LogValue() slog.Value { return slog.StringValue("honkdb.Client") }
 
 type settings struct {
 	connect, call, file, export time.Duration

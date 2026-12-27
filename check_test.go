@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	"testing/iotest"
 )
 
-// echo sends the value of Lobster-Request-Check back, as the server does.
+// echo sends the value of Honk-Request-Check back, as the server does.
 func echo(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if value := r.Header.Get(checkHeader); value != "" {
@@ -91,8 +91,8 @@ func newCheckServer(t *testing.T, status int, wrong func(string) []string, isWro
 		if isWrong(n) {
 			h[checkHeader] = wrong(values[0])
 		}
-		h.Set("Lobster-Api-Version", "1")
-		h.Set("Lobster-Request-Id", fmt.Sprintf("%032x", n))
+		h.Set("Honk-Api-Version", "1")
+		h.Set("Honk-Request-Id", fmt.Sprintf("%032x", n))
 		h.Set("Content-Type", typeJSON)
 		switch {
 		case r.URL.Path == "/healthz":
@@ -271,7 +271,7 @@ func TestSDK13_HealthAndReady(t *testing.T) {
 				case broken:
 					panic(http.ErrAbortHandler)
 				case busy:
-					w.Header().Set("Lobster-Api-Version", "1")
+					w.Header().Set("Honk-Api-Version", "1")
 					w.Header().Set("Content-Type", typeJSON)
 					w.Header().Set("Retry-After", "0")
 					w.WriteHeader(http.StatusServiceUnavailable)

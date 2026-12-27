@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"crypto/sha256"
@@ -59,10 +59,10 @@ func TestFileHash_OfADownload(t *testing.T) {
 	addresses := map[string]bool{}
 	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		addresses[r.RemoteAddr] = true
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeFile)
 		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''a.txt")
-		w.Header()["Lobster-File-Sha256"] = hashes
+		w.Header()["Honk-File-Sha256"] = hashes
 		_, _ = io.WriteString(w, content)
 	})
 	client := newClient(t, server.URL)
@@ -108,7 +108,7 @@ func TestExpectedFile(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}
 		if status != 200 {
-			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Honk-Api-Version", "1")
 			w.WriteHeader(status)
 		}
 		answerJSON(w, body)
@@ -134,7 +134,7 @@ func TestExpectedFile(t *testing.T) {
 		if mode := got[0].URL.Query()["expected"]; strings.Join(mode, ",") != test.mode || strings.Contains(got[0].URL.String(), hash) {
 			t.Errorf("the address is %s", got[0].URL)
 		}
-		if header := got[0].Header["Lobster-File-Expected"]; strings.Join(header, ",") != test.hash || len(header) > 1 {
+		if header := got[0].Header["Honk-File-Expected"]; strings.Join(header, ",") != test.hash || len(header) > 1 {
 			t.Errorf("the header is %q", header)
 		}
 	}
@@ -209,7 +209,7 @@ func TestServer_ExpectedFile(t *testing.T) {
 func BenchmarkDownloadHash(b *testing.B) {
 	content := make([]byte, 25<<20)
 	recorder := httptest.NewRecorder()
-	recorder.Header().Set("Lobster-File-Sha256", hashOf(string(content)))
+	recorder.Header().Set("Honk-File-Sha256", hashOf(string(content)))
 	got := answer{header: recorder.Header(), body: content}
 	b.SetBytes(int64(len(content)))
 	for b.Loop() {

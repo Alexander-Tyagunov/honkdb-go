@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bufio"
@@ -123,7 +123,7 @@ func (a answer) requestID() string { return requestID(a.header) }
 
 // requestID returns nothing for a text of another form, because it can come into a log.
 func requestID(header http.Header) string {
-	id := header.Get("Lobster-Request-Id")
+	id := header.Get("Honk-Request-Id")
 	if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
 		return ""
 	}
@@ -282,18 +282,18 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		request.Header.Set(keyHeader, call.key)
 		request.GetBody = nil
 	}
-	request.Header.Set("User-Agent", "lobsterdb-go")
+	request.Header.Set("User-Agent", "honkdb-go")
 	request.Header.Set(checkHeader, check)
 	request.Header.Set("Accept", call.want)
 	if call.sends != "" {
 		request.Header.Set("Content-Type", call.sends)
 	}
 	if call.fileName != "" {
-		request.Header.Set("Lobster-File-Name", call.fileName)
+		request.Header.Set("Honk-File-Name", call.fileName)
 	}
 	if call.fileHash != "" {
 		// Not in the address, because a proxy can write that to its log.
-		request.Header.Set("Lobster-File-Expected", call.fileHash)
+		request.Header.Set("Honk-File-Expected", call.fileHash)
 	}
 	if !call.isPublic {
 		t.authorize(request.Header)
@@ -318,7 +318,7 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 		use.close()
 		t.http.CloseIdleConnections()
 		failed := protocolError(call.op, "the answer has no proof that it is for this request. "+
-			"This needs a server that sends the header "+checkHeader+" back, as LobsterDB 0.2.0 and later versions do")
+			"This needs a server that sends the header "+checkHeader+" back, as HonkDB 0.2.0 and later versions do")
 		failed.Code = codeWrongCheck
 		return fail(onNewConnection, failed)
 	}
@@ -330,7 +330,7 @@ func (t *transport) once(ctx context.Context, call call, library *http.Transport
 	}
 	kind, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || kind != call.want || response.Header.Get("Content-Encoding") != "" {
-		return fail(-1, notLobster(call.op))
+		return fail(-1, notHonk(call.op))
 	}
 	// Without a length, a broken connection looks like the end of the data.
 	if response.ContentLength < 0 && len(response.TransferEncoding) == 0 {
@@ -389,17 +389,17 @@ func readAll(response *http.Response, max int64) ([]byte, error) {
 // pathReady is the question if the server is busy, so this answer is not a reason for another try.
 const pathReady = "/readyz"
 
-const notFromAPI = "the answer does not come from the API of LobsterDB"
+const notFromAPI = "the answer does not come from the API of HonkDB"
 
 // isFromAPI is false for an answer of a proxy, and of the HTTP library of the server.
 func isFromAPI(header http.Header) bool {
-	version := header["Lobster-Api-Version"]
+	version := header["Honk-Api-Version"]
 	return len(version) == 1 && version[0] == "1"
 }
 
 // isReplayed tells if an answer says that it is a repeated one.
 func isReplayed(header http.Header) bool {
-	value := header["Lobster-Replayed"]
+	value := header["Honk-Replayed"]
 	return len(value) == 1 && value[0] == "yes"
 }
 

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The first version of the client, for LobsterDB 0.2.0 or later and version 1 of its API:
+The first version of the client, for HonkDB 0.2.0 or later and version 1 of its API:
 
 - Queries with parameters, writes, a test run of a write, the history, files, a backup and the description of the
   database.
@@ -12,12 +12,12 @@ The first version of the client, for LobsterDB 0.2.0 or later and version 1 of i
   Without the decision of a person in `RolesCanUse`, the error is `ErrRolesCanUse`. `AddedFields` and `SecondLinks` of
   a write and a dry run are "not told" when the answer does not have the new fields.
 - `RenameField` and `RenameCollection`. A dry run tells which rules, links and roles change. An old name stays reserved:
-  only `ReuseNames` with a token that has the role `admin` uses it again. LobsterDB 0.2.0 without this part and earlier
+  only `ReuseNames` with a token that has the role `admin` uses it again. HonkDB 0.2.0 without this part and earlier
   versions cannot open the database after the first rename.
 - `Client.Remember`, `Client.Recall` and `Client.Forget`: notes that agents and people save for each other. `Remember`
   and `Forget` also go into a `Write` together with other changes. `ErrNoteExists` tells that the topic has another text.
   `NoteLinks` names other notes, and `NoteVector` with `RecallVector` compares meanings from a model of the program.
-  A note is sent one time, also with keys. LobsterDB 0.2.0 without this part and earlier versions cannot open the
+  A note is sent one time, also with keys. HonkDB 0.2.0 without this part and earlier versions cannot open the
   database after the memory is made.
 - `TryPattern`: the server explains a pattern and tries it on texts and on a field. It is a draft.
 - `Schema`: the collections, fields and rules that the token can see.
@@ -38,7 +38,7 @@ The first version of the client, for LobsterDB 0.2.0 or later and version 1 of i
 - An answer over a limit of the client has the code `answer_too_large`, and the error tells the limit.
 - No write, file or backup is sent after the time limit of its call, also when the computer was asleep in between.
 - `WithWriteKeys(true)`: the client can send a write again after a lost answer, and the server saves it only one time.
-  `Replayed` tells that the answer is a repeated one. LobsterDB 0.1.0 cannot open the database after the first write
+  `Replayed` tells that the answer is a repeated one. HonkDB 0.1.0 cannot open the database after the first write
   with a key.
 - `InsertedIDs` of a write has pointers. An entry is `nil` when a repeated answer does not tell the id.
 - An id must be from 1 to 9223372036854775807 and without a zero or a sign in front, in a request and in an answer.

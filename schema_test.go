@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -80,7 +80,7 @@ func TestAddFields_NobodyDecidesForThePerson(t *testing.T) {
 			if writes.Add(1) == 1 {
 				panic(http.ErrAbortHandler)
 			}
-			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Honk-Api-Version", "1")
 			w.WriteHeader(http.StatusConflict)
 			_, _ = io.WriteString(w, `{"error":{"code":"roles_can_use","message":"`+markValue+`","hint":"`+markToken+`","position":1}}`)
 		}
@@ -97,7 +97,7 @@ func TestAddFields_NobodyDecidesForThePerson(t *testing.T) {
 	checkError(t, "refused", err, ErrRequest)
 	// The text of the error is that of the client. The text of the server is only in its own methods.
 	var failed *Error
-	if !errors.As(err, &failed) || err.Error() != "lobsterdb: roles can use: write: status 409, code roles_can_use: "+askPerson ||
+	if !errors.As(err, &failed) || err.Error() != "honkdb: roles can use: write: status 409, code roles_can_use: "+askPerson ||
 		failed.Position() != 1 || failed.ServerMessage() != markValue || failed.ServerHint() != markToken {
 		t.Errorf("the error is %v", err)
 	}
@@ -110,7 +110,7 @@ func TestAddFields_Answers(t *testing.T) {
 	answer, isRepeated := "", false
 	client := serveRepeats(t, func(w http.ResponseWriter, _ *http.Request) {
 		if isRepeated {
-			w.Header().Set("Lobster-Replayed", "yes")
+			w.Header().Set("Honk-Replayed", "yes")
 		}
 		answerJSON(w, answer)
 	})

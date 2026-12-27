@@ -1,4 +1,4 @@
-package lobsterdb_test
+package honkdb_test
 
 import (
 	"context"
@@ -8,22 +8,22 @@ import (
 	"log"
 	"os"
 
-	lobsterdb "github.com/Alexander-Tyagunov/lobsterdb-go"
+	honkdb "github.com/Alexander-Tyagunov/honkdb-go"
 )
 
 // TestExamples and TestServer_Examples run each example. TestGuideQuotesTheExamples compares the pages with their text.
 
 func Example() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	least, err := lobsterdb.ParseDecimal("5.00")
+	least, err := honkdb.ParseDecimal("5.00")
 	if err != nil {
 		log.Fatal(err)
 	}
-	result, err := db.Query(context.Background(), lobsterdb.Query{
+	result, err := db.Query(context.Background(), honkdb.Query{
 		Text:   "products | where price > $least | sort -price | select name, price",
 		Params: map[string]any{"least": least},
 	})
@@ -36,21 +36,21 @@ func Example() {
 }
 
 func Example_edit() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	// Warning: this changes item 2. Try it with the demo shop.
-	addOne := func(_ context.Context, item *lobsterdb.RecordView) (lobsterdb.Record, error) {
+	addOne := func(_ context.Context, item *honkdb.RecordView) (honkdb.Record, error) {
 		quantity, err := item.Int("quantity")
 		if err != nil {
 			return nil, err
 		}
-		return lobsterdb.Record{"quantity": quantity + 1}, nil
+		return honkdb.Record{"quantity": quantity + 1}, nil
 	}
 	_, err = db.Edit(context.Background(), "items", 2, []string{"quantity"}, addOne, nil)
-	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	if errors.Is(err, honkdb.ErrUnknownOutcome) {
 		log.Fatal("The change can be saved or not. Look before you make it again.")
 	}
 	if err != nil {
@@ -59,28 +59,28 @@ func Example_edit() {
 }
 
 func Example_write() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	// Warning: this changes product 1 and deletes item 1. Try it with the demo shop.
-	price, err := lobsterdb.ParseDecimal("24.50")
+	price, err := honkdb.ParseDecimal("24.50")
 	if err != nil {
 		log.Fatal(err)
 	}
-	changes := []lobsterdb.Change{
-		lobsterdb.Insert("products", lobsterdb.Record{"name": "Lamp", "price": price}),
-		lobsterdb.Update("products", 1, lobsterdb.Record{"price": price}),
-		lobsterdb.Delete("items", 1),
+	changes := []honkdb.Change{
+		honkdb.Insert("products", honkdb.Record{"name": "Lamp", "price": price}),
+		honkdb.Update("products", 1, honkdb.Record{"price": price}),
+		honkdb.Delete("items", 1),
 	}
 	preview, err := db.DryRun(context.Background(), changes, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(len(preview.Records))
-	saved, err := db.Write(context.Background(), changes, &lobsterdb.WriteOptions{Reason: "new prices"})
-	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	saved, err := db.Write(context.Background(), changes, &honkdb.WriteOptions{Reason: "new prices"})
+	if errors.Is(err, honkdb.ErrUnknownOutcome) {
 		log.Fatal("The changes can be saved or not. Look before you send them again.")
 	}
 	if err != nil {
@@ -90,27 +90,27 @@ func Example_write() {
 }
 
 func Example_files() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	// This makes the collection documents, so it works one time with a database.
-	documents := lobsterdb.Operation("create_collection", map[string]any{
+	documents := honkdb.Operation("create_collection", map[string]any{
 		"collection": "documents",
 		"fields": []any{
 			map[string]any{"name": "title", "type": "string"},
 			map[string]any{"name": "scan", "type": "file"},
 		},
 	})
-	scan := lobsterdb.NewFile{Name: "march.txt", Content: []byte("24.50 EUR\n")}
-	bill := lobsterdb.Insert("documents", lobsterdb.Record{"title": "Bill of March", "scan": scan})
-	saved, err := db.Write(context.Background(), []lobsterdb.Change{documents, bill}, nil)
+	scan := honkdb.NewFile{Name: "march.txt", Content: []byte("24.50 EUR\n")}
+	bill := honkdb.Insert("documents", honkdb.Record{"title": "Bill of March", "scan": scan})
+	saved, err := db.Write(context.Background(), []honkdb.Change{documents, bill}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	file, err := db.DownloadFile(context.Background(),
-		lobsterdb.FilePlace{Collection: "documents", ID: *saved.InsertedIDs[0], Field: "scan"})
+		honkdb.FilePlace{Collection: "documents", ID: *saved.InsertedIDs[0], Field: "scan"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -128,15 +128,15 @@ func Example_files() {
 }
 
 func Example_addFields() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	// Warning: this adds a field to products, so it works one time with a database. Try it with the demo shop.
-	country := lobsterdb.AddFields("products", []map[string]any{{"name": "country", "type": "string"}}).
-		Fill(lobsterdb.Record{"country": "DE"})
-	changes := []lobsterdb.Change{country}
+	country := honkdb.AddFields("products", []map[string]any{{"name": "country", "type": "string"}}).
+		Fill(honkdb.Record{"country": "DE"})
+	changes := []honkdb.Change{country}
 	preview, err := db.DryRun(context.Background(), changes, nil)
 	if err != nil {
 		log.Fatal(err)
@@ -150,7 +150,7 @@ func Example_addFields() {
 		fmt.Println(field.Field, field.Filled, roles, isTold)
 	}
 	_, err = db.Write(context.Background(), changes, nil)
-	if errors.Is(err, lobsterdb.ErrRolesCanUse) {
+	if errors.Is(err, honkdb.ErrRolesCanUse) {
 		log.Fatal("Roles of the database would see or write the new field. Ask the person who decides about them.")
 	}
 	if err != nil {
@@ -159,19 +159,19 @@ func Example_addFields() {
 }
 
 func Example_replaceFile() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	place := lobsterdb.FilePlace{Collection: "documents", ID: 1, Field: "scan"}
+	place := honkdb.FilePlace{Collection: "documents", ID: 1, Field: "scan"}
 	read, err := db.DownloadFile(context.Background(), place)
 	if err != nil {
 		log.Fatal(err)
 	}
-	paid := lobsterdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
-	_, err = db.UploadFileExpecting(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
-	if errors.Is(err, lobsterdb.ErrRecordChanged) {
+	paid := honkdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
+	_, err = db.UploadFileExpecting(context.Background(), place, paid, honkdb.ExpectFile(read.SHA256))
+	if errors.Is(err, honkdb.ErrRecordChanged) {
 		log.Fatal("Another client changed the file. Read it again.")
 	}
 	if err != nil {
@@ -180,22 +180,22 @@ func Example_replaceFile() {
 }
 
 func Example_memory() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	// Warning: this saves a note. The first one in a database needs a token with the role admin, and earlier versions of
-	// LobsterDB cannot open the database afterwards.
+	// HonkDB cannot open the database afterwards.
 	_, err = db.Remember(context.Background(), "refund rule", "A customer can send a product back for 14 days.",
-		lobsterdb.NoteAbout("products"))
-	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+		honkdb.NoteAbout("products"))
+	if errors.Is(err, honkdb.ErrUnknownOutcome) {
 		log.Fatal("The note can be saved or not. Read the topic with Recall before you decide again.")
 	}
 	if err != nil {
 		log.Fatal(err)
 	}
-	found, err := db.Recall(context.Background(), lobsterdb.RecallText("How long can I send a product back?"))
+	found, err := db.Recall(context.Background(), honkdb.RecallText("How long can I send a product back?"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -206,13 +206,13 @@ func Example_memory() {
 }
 
 func Example_tryPattern() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	got, err := db.TryPattern(context.Background(), `[A-Z][A-Za-z ]*`,
-		lobsterdb.PatternValues("Lamp", "lamp"), lobsterdb.PatternField("products", "name"))
+		honkdb.PatternValues("Lamp", "lamp"), honkdb.PatternField("products", "name"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func Example_tryPattern() {
 }
 
 func Example_schema() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -243,12 +243,12 @@ func Example_schema() {
 }
 
 func Example_export() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	export, err := db.Export(context.Background(), lobsterdb.Query{Text: "customers | select id, name"})
+	export, err := db.Export(context.Background(), honkdb.Query{Text: "customers | select id, name"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -278,17 +278,17 @@ func Example_export() {
 }
 
 func Example_load() {
-	db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	// Warning: this adds an order. Try it with the demo shop.
-	saved, err := db.Load(context.Background(), []lobsterdb.Change{
-		lobsterdb.Insert("orders", lobsterdb.Record{"customer": 1, "status": "new"}).Ref("first"),
-		lobsterdb.Insert("items", lobsterdb.Record{"order": lobsterdb.Ref("first"), "product": 1, "quantity": 3}),
-	}, lobsterdb.LoadReason("import"))
-	if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	saved, err := db.Load(context.Background(), []honkdb.Change{
+		honkdb.Insert("orders", honkdb.Record{"customer": 1, "status": "open"}).Ref("first"),
+		honkdb.Insert("items", honkdb.Record{"order": honkdb.Ref("first"), "product": 1, "quantity": 3}),
+	}, honkdb.LoadReason("import"))
+	if errors.Is(err, honkdb.ErrUnknownOutcome) {
 		log.Fatal("The load can be saved or not. Look before you send it again.")
 	}
 	if err != nil {

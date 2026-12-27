@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -92,7 +92,7 @@ func TestLoad_Labels(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		sent = string(body)
 		if isReplayed {
-			w.Header().Set("Lobster-Replayed", "yes")
+			w.Header().Set("Honk-Replayed", "yes")
 		}
 		answerJSON(w, answer)
 	})
@@ -150,7 +150,7 @@ func TestLoad_WrongAnswers(t *testing.T) {
 	answer, status := "", 200
 	client := newClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		if status != 200 {
-			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Honk-Api-Version", "1")
 			w.WriteHeader(status)
 		}
 		answerJSON(w, answer)

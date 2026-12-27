@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -14,7 +14,7 @@ import (
 
 // Kind tells what a program can do about an [Error]. Compare it with errors.Is:
 //
-//	if errors.Is(err, lobsterdb.ErrUnknownOutcome) { ... }
+//	if errors.Is(err, honkdb.ErrUnknownOutcome) { ... }
 type Kind string
 
 // An error has exactly one of these kinds. Those of the kinds ErrRolesCanUse and ErrNoteExists also match
@@ -46,7 +46,7 @@ const (
 	ErrBusy Kind = "busy"
 	// ErrServer: the server failed.
 	ErrServer Kind = "server"
-	// ErrProtocol: the answer is not one of a LobsterDB server, is cut, or is too large.
+	// ErrProtocol: the answer is not one of a HonkDB server, is cut, or is too large.
 	ErrProtocol Kind = "protocol"
 	// ErrUnknownOutcome: a write was sent, but there is no clear answer. It can be saved. Look at
 	// the data before you send it again. Such an error matches no other kind, so a program that
@@ -59,7 +59,7 @@ const (
 )
 
 // Error lets a Kind be the target of errors.Is.
-func (k Kind) Error() string { return "lobsterdb: " + string(k) }
+func (k Kind) Error() string { return "honkdb: " + string(k) }
 
 // Error is each error of this package. Its text has the operation, the status, the code and a fixed
 // reason of this package. It never has a value, a token, an address or a text of the server.
@@ -159,8 +159,8 @@ func protocolError(op, reason string) *Error {
 	return &Error{Kind: ErrProtocol, Op: op, reason: reason}
 }
 
-func notLobster(op string) *Error {
-	return protocolError(op, "the answer is not one of a LobsterDB server")
+func notHonk(op string) *Error {
+	return protocolError(op, "the answer is not one of a HonkDB server")
 }
 
 // unknown makes an error of a write that was sent. It keeps the rest, such as the status, but not the cause.
@@ -223,7 +223,7 @@ const (
 // knownCodes are the codes in the API contract after which a write saved nothing. After a code of a
 // later server, the write can be saved.
 var knownCodes = strings.Fields(`backup_running broken_link busy check_failed cursor_expired disk_full forbidden id_exists
-	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed name_retired no_backup_dir
+	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed name_retired no_backup_dir no_views
 	not_allowed not_found not_unique note_exists owner_only query_timeout query_too_large rate_limited record_changed
 	record_not_found request_timeout request_too_large required result_too_large roles_can_use same_name too_many_renames
 	unauthorized unknown_name write_too_large wrong_host`)

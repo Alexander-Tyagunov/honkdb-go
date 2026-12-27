@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bytes"
@@ -53,7 +53,7 @@ func (l *serverLog) String() string {
 
 var startLine = regexp.MustCompile(`"event":"start","address":"https?://([^"/]+)"`)
 
-// startServer runs the program in LOBSTER_BIN with an empty database.
+// startServer runs the program in HONK_BIN with an empty database.
 func startServer(t *testing.T, args ...string) *realServer {
 	t.Helper()
 	return startServerWith(t, "new", args...)
@@ -69,12 +69,12 @@ func startServerWith(t *testing.T, command string, args ...string) *realServer {
 func startServerAfter(t *testing.T, prepare func(*realServer), args ...string) *realServer {
 	t.Helper()
 	skipHeld(t)
-	bin := os.Getenv("LOBSTER_BIN")
+	bin := os.Getenv("HONK_BIN")
 	if bin == "" {
-		t.Skip("LOBSTER_BIN is not set")
+		t.Skip("HONK_BIN is not set")
 	}
 	folder := t.TempDir()
-	server := &realServer{database: filepath.Join(folder, "test.lobster"), bin: bin, isTLS: len(args) > 0}
+	server := &realServer{database: filepath.Join(folder, "test.honk"), bin: bin, isTLS: len(args) > 0}
 	prepare(server)
 	server.start(t, append([]string{"--backup-dir", folder}, args...)...)
 	return server
@@ -122,7 +122,7 @@ func (s *realServer) needContract(t *testing.T) {
 	}
 	_ = response.Body.Close()
 	if !isFromAPI(response.Header) {
-		t.Skip("the server in LOBSTER_BIN does not have the API contract yet")
+		t.Skip("the server in HONK_BIN does not have the API contract yet")
 	}
 }
 
@@ -146,7 +146,7 @@ func (s *realServer) token(t *testing.T, role string) string {
 func (s *realServer) tokenFor(t *testing.T, name, role string) string {
 	t.Helper()
 	for _, word := range strings.Fields(s.run(t, "token", "add", s.database, name, "--role", role)) {
-		if strings.HasPrefix(word, "lob"+"_") {
+		if strings.HasPrefix(word, "hnk"+"_") {
 			return word
 		}
 	}
@@ -238,7 +238,7 @@ func TestServer_AllCalls(t *testing.T) {
 		t.Errorf("params: %v", result)
 	}
 
-	content := bytes.Repeat([]byte("lobster\x00"), 1<<17)
+	content := bytes.Repeat([]byte("honk\x00"), 1<<17)
 	place := FilePlace{"products", 1, "manual"}
 	change, err := client.UploadFile(ctx, place, NewFile{Name: "a & b \u00fc.txt", Content: content})
 	check(err)
@@ -588,14 +588,14 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program := strings.Replace(string(source), "package lobsterdb_test", "package main", 1)
+	program := strings.Replace(string(source), "package honkdb_test", "package main", 1)
 	program = strings.ReplaceAll(program, "127.0.0.1:7600", address)
 	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n\tExample_addFields()\n\tExample_replaceFile()\n\tExample_memory()\n\tExample_tryPattern()\n\tExample_schema()\n\tExample_export()\n\tExample_load()\n}\n"
 	module, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "github.com/Alexander-Tyagunov/lobsterdb-go"
+	const name = "github.com/Alexander-Tyagunov/honkdb-go"
 	version := "go " + strings.TrimPrefix(goVersion(t), "go")
 	files := map[string]string{
 		"main.go":    program,
@@ -630,7 +630,7 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	command := exec.CommandContext(ctx, filepath.Join(folder, "example"))
 	command.Dir = folder
 	// BLD-11: nothing of the person who runs the test, such as a sign-in or a token, goes to the example.
-	command.Env = []string{"LOBSTER_TOKEN=" + token}
+	command.Env = []string{"HONK_TOKEN=" + token}
 	out, err := command.CombinedOutput()
 	if err != nil || rows != "" && string(out) != "3\n1\n"+rows {
 		t.Errorf("got %s, %v", out, err)

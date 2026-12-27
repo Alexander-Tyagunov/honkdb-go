@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"net"
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const proxyTargets = "LOBSTER_TEST_PROXY_TARGETS"
+const proxyTargets = "HONK_TEST_PROXY_TARGETS"
 
 // TestSDK05_NoProxyFromEnvironment runs itself again for each variable, because net/http reads the
 // environment one time for each process. net/http makes its own exception for loopback, so a host

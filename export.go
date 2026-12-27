@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bufio"
@@ -191,7 +191,7 @@ func (s *stream) line() ([]byte, *Error) {
 		case err == nil && len(line) > 1:
 			return line[:len(line)-1], nil
 		case err == nil:
-			return nil, notLobster(s.op)
+			return nil, notHonk(s.op)
 		case err == io.EOF:
 			return nil, protocolError(s.op, "the answer has no end line, so rows are missing")
 		case !errors.Is(err, bufio.ErrBufferFull):

@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	linesHead  = "HTTP/1.1 200 OK\r\nLobster-Api-Version: 1\r\nContent-Type: application/x-ndjson\r\n"
+	linesHead  = "HTTP/1.1 200 OK\r\nHonk-Api-Version: 1\r\nContent-Type: application/x-ndjson\r\n"
 	exportHead = `{"columns":["id","total"],"types":["int","decimal"]}` + "\n"
 	exportRows = `["9007199254740993","1.50"]` + "\n" + `["2",null]` + "\n"
 	exportEnd  = `{"end":true,"rows":2}` + "\n"
@@ -275,7 +275,7 @@ func TestExport_Memory(t *testing.T) {
 	const count = 200_000
 	row := `["1","` + strings.Repeat("7", 1000) + `"]` + "\n"
 	client := newClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeLines)
 		_, _ = io.WriteString(w, `{"columns":["id","text"],"types":["int","string"]}`+"\n")
 		for range count {

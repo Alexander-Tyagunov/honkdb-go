@@ -1,11 +1,11 @@
 #!/bin/bash
 # Runs all checks of the client. It downloads nothing and leaves no files.
-# Usage: scripts/check.sh GO_PROGRAM LOBSTER_PROGRAM
+# Usage: scripts/check.sh GO_PROGRAM HONK_PROGRAM
 # It ends with "FULL PASS" and the status 0 only when every test of the code ran and passed.
 set -euo pipefail
 
 go=${1:?give the program go}
-server=${2:?give the program lobster}
+server=${2:?give the program honk}
 
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
@@ -14,7 +14,7 @@ trap 'chmod -R u+w "$out"; rm -rf "$out"' EXIT
 # Tests must not see the tokens and settings of the person who runs them.
 run() {
     env -i PATH=/usr/bin:/bin HOME="$out" TMPDIR="$out" GOPATH="$out/path" GOCACHE="$out/cache" GOENV=off \
-        GOTOOLCHAIN=local GOPROXY=off GOTELEMETRY=off LOBSTER_BIN="$server" "$@"
+        GOTOOLCHAIN=local GOPROXY=off GOTELEMETRY=off HONK_BIN="$server" "$@"
 }
 
 problems=()
