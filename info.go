@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -76,7 +76,7 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 		return nil, wrongAnswer("info", got.body)
 	}
 	if read.Version == "" {
-		return nil, notLobster("info")
+		return nil, notHonk("info")
 	}
 	return &Info{read.Version, changes, life, read.Memory, limits.Request, limits.Load, got.requestID()}, nil
 }

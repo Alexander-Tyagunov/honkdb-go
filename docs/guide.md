@@ -1,10 +1,10 @@
 # Guide for the Go client
 
-The client talks to `lobster serve`. It uses only the standard library of Go.
+The client talks to `honk serve`. It uses only the standard library of Go.
 
 **There is no release yet.** The names can change until then. The client needs a server that has version 1 of the
-[API](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/api/README.md).
-Use LobsterDB 0.2.0 or later. The versions in the tests are in [COMPATIBILITY.md](../COMPATIBILITY.md).
+[API](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/api/README.md).
+Use HonkDB 0.2.0 or later. The versions in the tests are in [COMPATIBILITY.md](../COMPATIBILITY.md).
 
 ## Go version
 
@@ -20,27 +20,27 @@ go version
 ## Query
 
 Make a token with the role `read`, see
-[Tokens](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#tokens). Your program needs it in the
-variable `LOBSTER_TOKEN`, from your store for secrets. The client does not read the variable by itself.
+[Tokens](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/server.md#tokens). Your program needs it in the
+variable `HONK_TOKEN`, from your store for secrets. The client does not read the variable by itself.
 
-The examples work with the demo shop. `lobster demo shop.lobster` makes it, and the
-[page about the server](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#start) tells how to start
+The examples work with the demo shop. `honk demo shop.honk` makes it, and the
+[page about the server](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/server.md#start) tells how to start
 a server with it.
 
 The six examples on this page are the inside of a function. They use these packages of Go: `context`, `errors`,
-`fmt`, `log` and `os`. The name of the client is `lobsterdb`, from `github.com/Alexander-Tyagunov/lobsterdb-go`.
+`fmt`, `log` and `os`. The name of the client is `honkdb`, from `github.com/Alexander-Tyagunov/honkdb-go`.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
-least, err := lobsterdb.ParseDecimal("5.00")
+least, err := honkdb.ParseDecimal("5.00")
 if err != nil {
 	log.Fatal(err)
 }
-result, err := db.Query(context.Background(), lobsterdb.Query{
+result, err := db.Query(context.Background(), honkdb.Query{
 	Text:   "products | where price > $least | sort -price | select name, price",
 	Params: map[string]any{"least": least},
 })
@@ -63,7 +63,7 @@ The example prints the name and the price of each product that costs more than 5
 
 ## Values
 
-| LobsterDB | In a result or a record | For a field in `Params` |
+| HonkDB | In a result or a record | For a field in `Params` |
 | --- | --- | --- |
 | `string`, `choice` | `string` | `string`, or `Choice("new")` |
 | `bool` | `bool` | `bool` |
@@ -112,21 +112,21 @@ is lost. `Edit` prevents this. It needs a token with the role `write`.
 **Warning: this example changes item 2.** Try it with the demo shop.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 // Warning: this changes item 2. Try it with the demo shop.
-addOne := func(_ context.Context, item *lobsterdb.RecordView) (lobsterdb.Record, error) {
+addOne := func(_ context.Context, item *honkdb.RecordView) (honkdb.Record, error) {
 	quantity, err := item.Int("quantity")
 	if err != nil {
 		return nil, err
 	}
-	return lobsterdb.Record{"quantity": quantity + 1}, nil
+	return honkdb.Record{"quantity": quantity + 1}, nil
 }
 _, err = db.Edit(context.Background(), "items", 2, []string{"quantity"}, addOne, nil)
-if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+if errors.Is(err, honkdb.ErrUnknownOutcome) {
 	log.Fatal("The change can be saved or not. Look before you make it again.")
 }
 if err != nil {
@@ -172,7 +172,7 @@ The list cannot have:
 Names keep upper and lower case, so `total` and `Total` are two fields. The name of a collection cannot be `select` or
 `from`.
 
-Use `Edit` with a `float` field only on LobsterDB 0.2.0 or later. LobsterDB 0.1.0 does not read each `float` exactly.
+Use `Edit` with a `float` field only on HonkDB 0.2.0 or later. HonkDB 0.1.0 does not read each `float` exactly.
 Then `Edit` can save nothing and return `ErrRecordChanged` or `ErrRequest`, also when nobody changed the record.
 
 ### Expect old values yourself
@@ -180,7 +180,7 @@ Then `Edit` can save nothing and return `ErrRecordChanged` or `ErrRequest`, also
 `Expect` adds the values that you read before to an `Update` or a `Delete`:
 
 ```text
-lobsterdb.Update("items", 2, lobsterdb.Record{"quantity": 4}).Expect(lobsterdb.Record{"quantity": 3})
+honkdb.Update("items", 2, honkdb.Record{"quantity": 4}).Expect(honkdb.Record{"quantity": 3})
 ```
 
 When one of them is different now, `Write` saves nothing of the call, and the error is `ErrRecordChanged`. `Position()`
@@ -200,28 +200,28 @@ All changes of one call are saved, or none. This needs a token with the role `wr
 **Warning: this example changes product 1 and deletes item 1.** Try it with the demo shop.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 // Warning: this changes product 1 and deletes item 1. Try it with the demo shop.
-price, err := lobsterdb.ParseDecimal("24.50")
+price, err := honkdb.ParseDecimal("24.50")
 if err != nil {
 	log.Fatal(err)
 }
-changes := []lobsterdb.Change{
-	lobsterdb.Insert("products", lobsterdb.Record{"name": "Lamp", "price": price}),
-	lobsterdb.Update("products", 1, lobsterdb.Record{"price": price}),
-	lobsterdb.Delete("items", 1),
+changes := []honkdb.Change{
+	honkdb.Insert("products", honkdb.Record{"name": "Lamp", "price": price}),
+	honkdb.Update("products", 1, honkdb.Record{"price": price}),
+	honkdb.Delete("items", 1),
 }
 preview, err := db.DryRun(context.Background(), changes, nil)
 if err != nil {
 	log.Fatal(err)
 }
 fmt.Println(len(preview.Records))
-saved, err := db.Write(context.Background(), changes, &lobsterdb.WriteOptions{Reason: "new prices"})
-if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+saved, err := db.Write(context.Background(), changes, &honkdb.WriteOptions{Reason: "new prices"})
+if errors.Is(err, honkdb.ErrUnknownOutcome) {
 	log.Fatal("The changes can be saved or not. Look before you send them again.")
 }
 if err != nil {
@@ -232,7 +232,7 @@ fmt.Println(len(saved.InsertedIDs))
 
 `DryRun` checks the changes, saves nothing and shows each record before and after. For a new record, `ID` in this answer
 can be `nil`, because the server does not tell each token the next id. `Reason` is in the
-[history](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#history-and-undo), so that others see why.
+[history](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/server.md#history-and-undo), so that others see why.
 
 `saved.InsertedIDs` has a pointer to the id of each new record, in the order of the changes. The pointer is `nil` when
 the server does not tell the id. The server does this only when it repeats an earlier answer, see
@@ -242,9 +242,9 @@ the server does not tell the id. The server does this only when it repeats an ea
 true: the records have their earlier values, and the schema stays as it is.
 
 `Operation` sends each other operation of the server, such as `create_collection`.
-[Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#make-a-collection) shows the
+[Fields and rules](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/fields.md#make-a-collection) shows the
 operations that change the schema, and
-[Writes](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/server.md#writes) the others.
+[Writes](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/server.md#writes) the others.
 
 After the operations `purge` and `remove_history`, `saved.Note` has a text with the next steps. Show it to the person who
 erases the data, because old copies and backups still have the data.
@@ -274,13 +274,13 @@ By default, the client never sends a write again. With the option `WithWriteKeys
 after a lost answer:
 
 ```text
-lobsterdb.New(address, token, lobsterdb.WithWriteKeys(true))
+honkdb.New(address, token, honkdb.WithWriteKeys(true))
 ```
 
 Each write then has a random key. The server saves the key together with the changes. When the same write comes again
 with this key, the server saves nothing and repeats its first answer.
 
-**Warning: LobsterDB 0.1.0 cannot open the database after the first write with a key.** Make a backup before you turn
+**Warning: HonkDB 0.1.0 cannot open the database after the first write with a key.** Make a backup before you turn
 the option on, if you could need the earlier version again.
 
 Turn keys on only if the server's clock is kept right automatically. If the server's clock jumps forward, a repeated
@@ -296,7 +296,7 @@ write can be saved twice.
 - The client looks at the two clocks again before it repeats a write. It does not repeat it when the time limit of the
   call is over on one of them, when more than half of the time that the server keeps a key is over, or when the clock of
   the computer went back. Then the error is `ErrUnknownOutcome`.
-- All servers behind the address must be one LobsterDB with one database. Do not use the option with several copies of a
+- All servers behind the address must be one HonkDB with one database. Do not use the option with several copies of a
   database, because a copy does not know the keys of the others. A database from a backup does not have the later keys
   either, so stop the programs that write before you restore one.
 
@@ -326,15 +326,15 @@ a role of the database cannot do it.
 the demo shop.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 // Warning: this adds a field to products, so it works one time with a database. Try it with the demo shop.
-country := lobsterdb.AddFields("products", []map[string]any{{"name": "country", "type": "string"}}).
-	Fill(lobsterdb.Record{"country": "DE"})
-changes := []lobsterdb.Change{country}
+country := honkdb.AddFields("products", []map[string]any{{"name": "country", "type": "string"}}).
+	Fill(honkdb.Record{"country": "DE"})
+changes := []honkdb.Change{country}
 preview, err := db.DryRun(context.Background(), changes, nil)
 if err != nil {
 	log.Fatal(err)
@@ -348,7 +348,7 @@ for _, field := range fields {
 	fmt.Println(field.Field, field.Filled, roles, isTold)
 }
 _, err = db.Write(context.Background(), changes, nil)
-if errors.Is(err, lobsterdb.ErrRolesCanUse) {
+if errors.Is(err, honkdb.ErrRolesCanUse) {
 	log.Fatal("Roles of the database would see or write the new field. Ask the person who decides about them.")
 }
 if err != nil {
@@ -364,7 +364,7 @@ if err != nil {
    client never adds this itself, also not after a dry run or after the error.
 
 A field has the members of a field in `create_collection`, such as `required`, `unique` and `default`, see
-[Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#make-a-collection).
+[Fields and rules](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/fields.md#make-a-collection).
 
 `Fill` gives one value to all records that are there. Without it, they have no value in the new field, so a `required`
 field needs `Fill` when the collection has records. The client refuses a `Fill` without a value or with a `nil`. The
@@ -408,11 +408,11 @@ or `admin`. When the rename changes a role, a trigger or a scheduled action, onl
 get `ErrAuth` with the code `owner_only`.
 
 ```text
-lobsterdb.RenameField("customers", "phone", "mobile")
-lobsterdb.RenameCollection("customers", "clients")
+honkdb.RenameField("customers", "phone", "mobile")
+honkdb.RenameCollection("customers", "clients")
 ```
 
-**Make a backup first.** After the first rename in a database, earlier versions of LobsterDB cannot open it.
+**Make a backup first.** After the first rename in a database, earlier versions of HonkDB cannot open it.
 
 **Each program, query, import and chart with the old name fails afterwards** with the code `unknown_name`. So call
 `DryRun` first and show the result to the person who decides:
@@ -431,7 +431,7 @@ owner of the database can decide to use the old one again: `ReuseNames` of a cha
 `admin`. A program that still uses the name then reads and writes the other data. The client never adds this itself.
 
 The rules are in
-[Fields and rules](https://github.com/Alexander-Tyagunov/LobsterDB/blob/main/docs/fields.md#rename-a-field-or-a-collection).
+[Fields and rules](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/fields.md#rename-a-field-or-a-collection).
 
 ## Memory
 
@@ -439,22 +439,22 @@ Agents and people can save short notes for each other in the database. `Remember
 and `Forget` deletes one. `Info` tells in `HasMemory` if the server has this part.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 // Warning: this saves a note. The first one in a database needs a token with the role admin, and earlier versions of
-// LobsterDB cannot open the database afterwards.
+// HonkDB cannot open the database afterwards.
 _, err = db.Remember(context.Background(), "refund rule", "A customer can send a product back for 14 days.",
-	lobsterdb.NoteAbout("products"))
-if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+	honkdb.NoteAbout("products"))
+if errors.Is(err, honkdb.ErrUnknownOutcome) {
 	log.Fatal("The note can be saved or not. Read the topic with Recall before you decide again.")
 }
 if err != nil {
 	log.Fatal(err)
 }
-found, err := db.Recall(context.Background(), lobsterdb.RecallText("How long can I send a product back?"))
+found, err := db.Recall(context.Background(), honkdb.RecallText("How long can I send a product back?"))
 if err != nil {
 	log.Fatal(err)
 }
@@ -469,7 +469,7 @@ together with `By` and `Role`, which the server writes. The other parts, such as
 the writer. Each client with a right to write can save a wrong note, also one with the same rights as yours or more.
 
 Only a token with the role `admin` makes the memory, with the operation `create_memory` or with its first note. Before
-that, others get `ErrAuth` with the code `not_allowed`. **Make a backup first.** Earlier versions of LobsterDB cannot
+that, others get `ErrAuth` with the code `not_allowed`. **Make a backup first.** Earlier versions of HonkDB cannot
 open the database afterwards.
 
 ### Save a note
@@ -517,7 +517,7 @@ The text that `Describe` returns can also have notes. They are data too.
 ### Delete a note
 
 `Forget` needs the id and the version of the note, so it cannot delete a newer text. **The history and the backups
-still have the text.** Only the owner of the database removes it from the history, with `lobster purge`, which does not
+still have the text.** Only the owner of the database removes it from the history, with `honk purge`, which does not
 change backups.
 
 ## Try a pattern
@@ -526,13 +526,13 @@ change backups.
 changes nothing. This part of the API is a draft, so the names can change.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 got, err := db.TryPattern(context.Background(), `[A-Z][A-Za-z ]*`,
-	lobsterdb.PatternValues("Lamp", "lamp"), lobsterdb.PatternField("products", "name"))
+	honkdb.PatternValues("Lamp", "lamp"), honkdb.PatternField("products", "name"))
 if err != nil {
 	log.Fatal(err)
 }
@@ -556,7 +556,7 @@ fmt.Printf("%d names do not fit\n", got.Column.Breaks)
 `Schema` returns the collections, fields and rules as values for a program. `Describe` returns them as a text.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
@@ -588,12 +588,12 @@ for _, collection := range schema.Collections {
 This part of the API is a draft, so the names can change.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
-export, err := db.Export(context.Background(), lobsterdb.Query{Text: "customers | select id, name"})
+export, err := db.Export(context.Background(), honkdb.Query{Text: "customers | select id, name"})
 if err != nil {
 	log.Fatal(err)
 }
@@ -641,17 +641,17 @@ row and an error of the server are an error in the last step of the loop.
 `write`. Labels and new collections in a load are a draft.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 // Warning: this adds an order. Try it with the demo shop.
-saved, err := db.Load(context.Background(), []lobsterdb.Change{
-	lobsterdb.Insert("orders", lobsterdb.Record{"customer": 1, "status": "new"}).Ref("first"),
-	lobsterdb.Insert("items", lobsterdb.Record{"order": lobsterdb.Ref("first"), "product": 1, "quantity": 3}),
-}, lobsterdb.LoadReason("import"))
-if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+saved, err := db.Load(context.Background(), []honkdb.Change{
+	honkdb.Insert("orders", honkdb.Record{"customer": 1, "status": "new"}).Ref("first"),
+	honkdb.Insert("items", honkdb.Record{"order": honkdb.Ref("first"), "product": 1, "quantity": 3}),
+}, honkdb.LoadReason("import"))
+if errors.Is(err, honkdb.ErrUnknownOutcome) {
 	log.Fatal("The load can be saved or not. Look before you send it again.")
 }
 if err != nil {
@@ -661,7 +661,7 @@ _, isTold := saved.Refs.Get()
 fmt.Println(saved.Inserted, isTold)
 ```
 
-- `Ref("first")` as a method gives a label to the new record of an insert. `lobsterdb.Ref("first")` as a value links to
+- `Ref("first")` as a method gives a label to the new record of an insert. `honkdb.Ref("first")` as a value links to
   this record. The insert with the label must come first.
 - `saved.Refs.Get()` returns the id of each label. A label without an id has a record that the token cannot read.
 - **When `isTold` is false, the load is saved. Do not send it again.** This happens when the server repeats the answer to a
@@ -681,27 +681,27 @@ token with the role `write`. It saves a record with a file, reads the file again
 not exist.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 // This makes the collection documents, so it works one time with a database.
-documents := lobsterdb.Operation("create_collection", map[string]any{
+documents := honkdb.Operation("create_collection", map[string]any{
 	"collection": "documents",
 	"fields": []any{
 		map[string]any{"name": "title", "type": "string"},
 		map[string]any{"name": "scan", "type": "file"},
 	},
 })
-scan := lobsterdb.NewFile{Name: "march.txt", Content: []byte("24.50 EUR\n")}
-bill := lobsterdb.Insert("documents", lobsterdb.Record{"title": "Bill of March", "scan": scan})
-saved, err := db.Write(context.Background(), []lobsterdb.Change{documents, bill}, nil)
+scan := honkdb.NewFile{Name: "march.txt", Content: []byte("24.50 EUR\n")}
+bill := honkdb.Insert("documents", honkdb.Record{"title": "Bill of March", "scan": scan})
+saved, err := db.Write(context.Background(), []honkdb.Change{documents, bill}, nil)
 if err != nil {
 	log.Fatal(err)
 }
 file, err := db.DownloadFile(context.Background(),
-	lobsterdb.FilePlace{Collection: "documents", ID: *saved.InsertedIDs[0], Field: "scan"})
+	honkdb.FilePlace{Collection: "documents", ID: *saved.InsertedIDs[0], Field: "scan"})
 if err != nil {
 	log.Fatal(err)
 }
@@ -730,19 +730,19 @@ characters. The name goes into a header and not into the address, because a prox
 hash. This example needs the record of the example before it:
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
-place := lobsterdb.FilePlace{Collection: "documents", ID: 1, Field: "scan"}
+place := honkdb.FilePlace{Collection: "documents", ID: 1, Field: "scan"}
 read, err := db.DownloadFile(context.Background(), place)
 if err != nil {
 	log.Fatal(err)
 }
-paid := lobsterdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
-_, err = db.UploadFileExpecting(context.Background(), place, paid, lobsterdb.ExpectFile(read.SHA256))
-if errors.Is(err, lobsterdb.ErrRecordChanged) {
+paid := honkdb.NewFile{Name: "march.txt", Content: append(read.Content, "paid\n"...)}
+_, err = db.UploadFileExpecting(context.Background(), place, paid, honkdb.ExpectFile(read.SHA256))
+if errors.Is(err, honkdb.ErrRecordChanged) {
 	log.Fatal("Another client changed the file. Read it again.")
 }
 if err != nil {
@@ -767,7 +767,7 @@ the error is `ErrProtocol` with the code `file_hash_mismatch`.
 To remove a file only if it is the one that you read, use `Expect` with the hash:
 
 ```text
-lobsterdb.Update("documents", 1, lobsterdb.Record{"scan": nil}).Expect(lobsterdb.Record{"scan": read.SHA256})
+honkdb.Update("documents", 1, honkdb.Record{"scan": nil}).Expect(honkdb.Record{"scan": read.SHA256})
 ```
 
 ## Errors
@@ -826,9 +826,9 @@ A log with `fmt` or `log/slog` shows only a summary of a query, a record or a re
 - Many goroutines can share one `Client`. Make one, and call `Close` at the end.
 - The context of a call can stop it, also while it waits for the server.
 
-Each request has a new random value in the header `Lobster-Request-Check`, and the server sends it back. The client
+Each request has a new random value in the header `Honk-Request-Check`, and the server sends it back. The client
 refuses an answer without this value, because it can belong to another request. It repeats a read one time on a new
-connection. LobsterDB 0.2.0 and later versions send the value. The client does not work with a server that does not. The
+connection. HonkDB 0.2.0 and later versions send the value. The client does not work with a server that does not. The
 value does not show who the server is. The certificate of `https` does that.
 
 The client uses a connection again, but not that of an export. With `WithReuseConnections(false)`, each request gets a
@@ -882,10 +882,10 @@ only when the server told that the earlier one saved nothing.
 ## Tests
 
 ```bash
-scripts/check.sh /path/to/go /path/to/lobster
+scripts/check.sh /path/to/go /path/to/honk
 ```
 
-The first argument is the program `go`, and the second is the program `lobster`. The script downloads nothing. It runs
+The first argument is the program `go`, and the second is the program `honk`. The script downloads nothing. It runs
 the checks of the code and all tests, and fails when a test did not run.
 
 The examples come from [example_test.go](../example_test.go). A test runs them against a server with the demo

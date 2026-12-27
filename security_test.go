@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bytes"
@@ -153,8 +153,8 @@ func TestSDK06_SDK07_NoTokenOrValueInText(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer "+markToken {
 			t.Error("the token did not arrive")
 		}
-		w.Header().Set("Lobster-Api-Version", "1")
-		w.Header().Set("Lobster-Request-Id", markID)
+		w.Header().Set("Honk-Api-Version", "1")
+		w.Header().Set("Honk-Request-Id", markID)
 		w.WriteHeader(status)
 		_, _ = fmt.Fprintf(w, `{"error":{"code":"some_code","detail":"%[1]s","message":"%[1]s %[2]s","hint":"%[1]s","start":2,"end":5,"position":3}}`,
 			markValue, markToken)
@@ -302,12 +302,12 @@ func TestSDK11_PartsOfAnAddress(t *testing.T) {
 			t.Errorf("the address has %v", q)
 		}
 		if r.Method == http.MethodPut {
-			name, _ := url.PathUnescape(r.Header.Get("Lobster-File-Name"))
+			name, _ := url.PathUnescape(r.Header.Get("Honk-File-Name"))
 			got = append(got, name)
 			answerJSON(w, `{"committed":true,"change":null}`)
 			return
 		}
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeFile)
 		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''a%20b.txt")
 	})
@@ -348,7 +348,7 @@ func TestSDK11_PartsOfAnAddress(t *testing.T) {
 func TestSDK15_NameOfADownload(t *testing.T) {
 	header := ""
 	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeFile)
 		w.Header().Set("Content-Disposition", header)
 	})
@@ -417,7 +417,7 @@ func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 		t.Errorf("the files changed: %v", files)
 	}
 	// In two parts, so this file does not have them.
-	secrets := []string{"lob" + "_", "PRIVATE " + "KEY-----", "/Use" + "rs/", "/ho" + "me/", "Bearer" + " ey"}
+	secrets := []string{"hnk" + "_", "PRIVATE " + "KEY-----", "/Use" + "rs/", "/ho" + "me/", "Bearer" + " ey"}
 	for _, file := range files {
 		content, err := os.ReadFile(file)
 		if err != nil {
@@ -435,7 +435,7 @@ func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 }
 
 func answerText(w http.ResponseWriter, text string) {
-	w.Header().Set("Lobster-Api-Version", "1")
+	w.Header().Set("Honk-Api-Version", "1")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(text))
 }
@@ -444,10 +444,10 @@ var lastID atomic.Uint64
 
 // answerJSON gives each answer a new ID, as the server does.
 func answerJSON(w http.ResponseWriter, text string) {
-	if w.Header().Get("Lobster-Request-Id") == "" {
-		w.Header().Set("Lobster-Request-Id", fmt.Sprintf("%032x", lastID.Add(1)))
+	if w.Header().Get("Honk-Request-Id") == "" {
+		w.Header().Set("Honk-Request-Id", fmt.Sprintf("%032x", lastID.Add(1)))
 	}
-	w.Header().Set("Lobster-Api-Version", "1")
+	w.Header().Set("Honk-Api-Version", "1")
 	w.Header().Set("Content-Type", typeJSON)
 	_, _ = w.Write([]byte(text))
 }

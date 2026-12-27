@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bytes"
@@ -80,10 +80,10 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 			server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 				count.Add(1)
 				if test.marks == both || test.marks == onlyHeader {
-					w.Header().Set("Lobster-Api-Version", "1")
+					w.Header().Set("Honk-Api-Version", "1")
 				}
 				if test.marks == both {
-					w.Header().Set("Lobster-Request-Id", fmt.Sprintf("%032x", count.Load()))
+					w.Header().Set("Honk-Request-Id", fmt.Sprintf("%032x", count.Load()))
 				}
 				w.Header().Set("Content-Type", typeJSON)
 				w.WriteHeader(test.status)
@@ -130,8 +130,8 @@ func TestSDK13_OutcomeOfAWrite(t *testing.T) {
 func TestSDK07_CodeOfAnError(t *testing.T) {
 	code := ""
 	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Lobster-Api-Version", "1")
-		w.Header().Set("Lobster-Request-Id", code)
+		w.Header().Set("Honk-Api-Version", "1")
+		w.Header().Set("Honk-Request-Id", code)
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = fmt.Fprintf(w, `{"error":{"code":%q}}`, code)
 	})
@@ -203,7 +203,7 @@ func TestSDK11_HeadersOfAnUpload(t *testing.T) {
 	if err != nil || change != 12 {
 		t.Errorf("got %d, %v", change, err)
 	}
-	if name := got["Lobster-File-Name"]; len(name) != 1 || name[0] != "M%C3%A4rz%202026%2B%252F~.pdf" {
+	if name := got["Honk-File-Name"]; len(name) != 1 || name[0] != "M%C3%A4rz%202026%2B%252F~.pdf" {
 		t.Errorf("the name is %q", name)
 	}
 	if got.Get("Content-Type") != "application/pdf" {
@@ -221,7 +221,7 @@ func TestSDK11_HeadersOfAnUpload(t *testing.T) {
 func TestTypesOfRecords(t *testing.T) {
 	answer := ""
 	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Lobster-Request-Id", markID)
+		w.Header().Set("Honk-Request-Id", markID)
 		answerJSON(w, answer)
 	})
 	// The server repeats its request ID, so each request needs a new connection.
@@ -362,7 +362,7 @@ func TestExamples(t *testing.T) {
 				fmt.Sprintf(field+","+field+","+field+","+field, "name", "string", "email", "string", "country", "string", "since", "date")+`]}]}`)
 		case "POST /v1/export":
 			want = `{"query":"customers | select id, name"}`
-			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Honk-Api-Version", "1")
 			w.Header().Set("Content-Type", typeLines)
 			_, _ = io.WriteString(w, `{"columns":["id","name"],"types":["int","string"]}`+"\n"+`["1","Ann"]`+"\n"+`{"end":true,"rows":1}`+"\n")
 		case "POST /v1/load":
@@ -376,13 +376,13 @@ func TestExamples(t *testing.T) {
 				`"column":{"fits":3,"breaks":0,"empty":0,"examples":[],"condition":""}}`)
 		case "GET /v1/file?collection=documents&field=scan&id=1":
 			w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''a.txt")
-			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Honk-Api-Version", "1")
 			w.Header().Set("Content-Type", typeFile)
-			w.Header().Set("Lobster-File-Sha256", billHash)
+			w.Header().Set("Honk-File-Sha256", billHash)
 			_, _ = w.Write([]byte("24.50 EUR\n"))
 		case "PUT /v1/file?collection=documents&expected=sha256&field=scan&id=1":
 			want = "24.50 EUR\npaid\n"
-			if got := r.Header["Lobster-File-Expected"]; len(got) != 1 || got[0] != billHash {
+			if got := r.Header["Honk-File-Expected"]; len(got) != 1 || got[0] != billHash {
 				t.Errorf("the example sent the hash %q", got)
 			}
 			answerJSON(w, `{"committed":true}`)

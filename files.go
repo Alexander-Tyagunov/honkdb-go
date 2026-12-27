@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"crypto/sha256"
@@ -22,7 +22,7 @@ func isNewFileName(name string) bool {
 		strings.IndexFunc(name, func(c rune) bool { return unicode.In(c, unicode.Cf, unicode.Zl, unicode.Zp) }) < 0
 }
 
-// encodeFileName returns the value for the header Lobster-File-Name.
+// encodeFileName returns the value for the header Honk-File-Name.
 func encodeFileName(name string) string {
 	var out strings.Builder
 	for _, c := range []byte(name) {
@@ -77,7 +77,7 @@ func (e ExpectedFile) addTo(upload *call) error {
 
 // checkedHash returns the hash in the header of a download, or nothing when there is no header.
 func checkedHash(got answer) (string, *Error) {
-	values := got.header["Lobster-File-Sha256"]
+	values := got.header["Honk-File-Sha256"]
 	if len(values) == 0 {
 		return "", nil
 	}

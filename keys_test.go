@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -24,7 +24,7 @@ type keyWrite struct {
 	isLast                        bool
 }
 
-// keyServer saves the changes of a key one time, as LobsterDB does. Its steps tell what happens to each answer.
+// keyServer saves the changes of a key one time, as HonkDB does. Its steps tell what happens to each answer.
 type keyServer struct {
 	*testing.T
 	// info is the answer of /v1/info: a body, a number for a status, or "lost". steps are for the writes. After the
@@ -53,7 +53,7 @@ func (s *keyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var status int
 		if _, err := fmt.Sscanf(info, "%d", &status); err == nil {
-			w.Header().Set("Lobster-Api-Version", "1")
+			w.Header().Set("Honk-Api-Version", "1")
 			w.WriteHeader(status)
 			_, _ = io.WriteString(w, `{"error":{"code":"other"}}`)
 			return
@@ -101,7 +101,7 @@ func (s *keyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.Error(err)
 			return
 		}
-		_, _ = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nLobster-Api-Version: 1\r\n%s: %s\r\nContent-Type: %s\r\n"+
+		_, _ = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nHonk-Api-Version: 1\r\n%s: %s\r\nContent-Type: %s\r\n"+
 			"Content-Length: %d\r\n\r\n%sHTTP/1.1 200 OK\r\n\r\n",
 			checkHeader, r.Header.Get(checkHeader), typeJSON, len(savedAnswer), savedAnswer)
 		_ = conn.Close()
@@ -109,7 +109,7 @@ func (s *keyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case kind == "unproven": // An answer that a proxy makes after the server saved.
 		_, _ = fmt.Sscanf(step, "unproven %d", &status)
 		w.Header().Del(checkHeader)
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Location", "/v1/other")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, `{"error":{"code":"not_unique"}}`)
@@ -117,7 +117,7 @@ func (s *keyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case kind == "error":
 		var code string
 		_, _ = fmt.Sscanf(step, "error %d %s", &status, &code)
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Retry-After", "0")
 		w.Header().Set("Location", "/v1/other")
 		w.WriteHeader(status)
@@ -125,7 +125,7 @@ func (s *keyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isReplayed {
-		w.Header().Set("Lobster-Replayed", "yes")
+		w.Header().Set("Honk-Replayed", "yes")
 	}
 	answerJSON(w, savedAnswer)
 }
@@ -313,7 +313,7 @@ func TestKeys_OtherMembers(t *testing.T) {
 }
 
 func TestKeys_Support(t *testing.T) {
-	for _, info := range []string{withoutKeys, `{}`, `{"name":"lobsterdb"}`, "403", "404"} {
+	for _, info := range []string{withoutKeys, `{}`, `{"name":"honkdb"}`, "403", "404"} {
 		server := newKeyServer(t, info, "", "lost")
 		client := server.client()
 		if _, err := writeMark(client); err != nil {

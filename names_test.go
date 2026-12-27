@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -110,9 +110,9 @@ func TestSDK14_JSONKeepsRepeatedNames(t *testing.T) {
 func TestSDK14_RepeatedNamesInOtherAnswers(t *testing.T) {
 	answer, status := "", http.StatusOK
 	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeJSON)
-		w.Header().Set("Lobster-Request-Id", fmt.Sprintf("%032x", lastID.Add(1)))
+		w.Header().Set("Honk-Request-Id", fmt.Sprintf("%032x", lastID.Add(1)))
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(answer))
 	})

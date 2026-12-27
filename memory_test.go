@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -176,7 +176,7 @@ func TestMemory_NotesOfAWrite(t *testing.T) {
 	answer, isRepeated := "", false
 	client := serveRepeats(t, func(w http.ResponseWriter, _ *http.Request) {
 		if isRepeated {
-			w.Header().Set("Lobster-Replayed", "yes")
+			w.Header().Set("Honk-Replayed", "yes")
 		}
 		answerJSON(w, answer)
 	})
@@ -238,7 +238,7 @@ func TestMemory_NotesOfAWrite(t *testing.T) {
 	checkError(t, "an answer that says it is repeated", err, ErrUnknownOutcome)
 	answer = `{"error":{"code":"note_exists","message":"` + markValue + `"}}`
 	exists := newClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.WriteHeader(http.StatusConflict)
 		_, _ = io.WriteString(w, answer)
 	}).URL)

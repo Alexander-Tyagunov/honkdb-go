@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"crypto/ecdsa"

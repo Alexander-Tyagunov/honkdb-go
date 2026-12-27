@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -25,7 +25,7 @@ import (
 func TestIDsOfAnAnswer(t *testing.T) {
 	answer, replayed := "", []string(nil)
 	client := serveRepeats(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header()["Lobster-Replayed"] = replayed
+		w.Header()["Honk-Replayed"] = replayed
 		answerJSON(w, answer)
 	})
 	write := func(ids, more string, header ...string) (*WriteResult, error) {
@@ -84,7 +84,7 @@ func TestServer_RepeatedAnswers(t *testing.T) {
 		if err != nil {
 			panic(http.ErrAbortHandler)
 		}
-		replayed.Store(response.Header.Get("Lobster-Replayed") == "yes")
+		replayed.Store(response.Header.Get("Honk-Replayed") == "yes")
 		maps.Copy(w.Header(), response.Header)
 		w.WriteHeader(response.StatusCode)
 		_, _ = w.Write(answer)

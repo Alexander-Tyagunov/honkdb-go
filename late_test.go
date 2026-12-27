@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -211,7 +211,7 @@ func TestSDK13_FormsOfAnAnswer(t *testing.T) {
 	server := httptest.NewUnstartedServer(echo(func(w http.ResponseWriter, r *http.Request) {
 		text, _ := io.ReadAll(r.Body)
 		column := strings.Repeat(`a\n`, strings.Count(string(text), "x"))
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeJSON)
 		body := `{"columns":["` + column + `"],"types":["int"],"rows":[],"stats":{"rows":0,"truncated":false}}`
 		if strings.Contains(string(text), "parts") {
@@ -392,7 +392,7 @@ func TestSDK13_ManyCallsAtOnce(t *testing.T) {
 		text, _ := io.ReadAll(r.Body)
 		_, name, _ := strings.Cut(string(text), "call")
 		name, _, _ = strings.Cut(name, `"`)
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeJSON)
 		_, _ = fmt.Fprintf(w, `{"columns":["%s"],"types":["int"],"rows":[],"stats":{"rows":0,"truncated":false}}`, name)
 	})
@@ -502,7 +502,7 @@ func TestSDK13_WrongAnswersToAWrite(t *testing.T) {
 	}
 	answer := ""
 	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeJSON)
 		_, _ = io.WriteString(w, answer)
 	})

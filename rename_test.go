@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -58,7 +58,7 @@ func TestRename_Answers(t *testing.T) {
 	answer, isRepeated := "", false
 	client := serveRepeats(t, func(w http.ResponseWriter, _ *http.Request) {
 		if isRepeated {
-			w.Header().Set("Lobster-Replayed", "yes")
+			w.Header().Set("Honk-Replayed", "yes")
 		}
 		answerJSON(w, answer)
 	})
@@ -202,7 +202,7 @@ func TestKeys_SavedAnswerUnavailable(t *testing.T) {
 				t.Errorf("the error is also %v", other)
 			}
 		}
-		if err.Error() != "lobsterdb: saved, answer unavailable: write: status 409, code saved_answer_unavailable: "+isSaved {
+		if err.Error() != "honkdb: saved, answer unavailable: write: status 409, code saved_answer_unavailable: "+isSaved {
 			t.Errorf("the error is %v", err)
 		}
 		server.want("saved", len(steps), len(steps), min(len(steps)-1, 1))

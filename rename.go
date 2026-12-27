@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -18,7 +18,7 @@ const (
 
 // RenameField gives a stored or computed field another name. Queries, imports and programs that use the old name fail
 // afterwards, so call [Client.DryRun] with the change first. After the first rename in a database, earlier versions of
-// LobsterDB cannot open it. [Undo] does not take a rename back: send a second one.
+// HonkDB cannot open it. [Undo] does not take a rename back: send a second one.
 func RenameField(collection, field, to string) Change {
 	return Change{opRenameField, map[string]any{"collection": collection, "field": field, "to": to}}
 }

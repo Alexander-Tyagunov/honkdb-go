@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bufio"
@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-// The cases come from the repository of LobsterDB, and conformance/cases/README.md has their form.
+// The cases come from the repository of HonkDB, and conformance/cases/README.md has their form.
 const casesFolder = "conformance/cases"
 
 type conformanceCase struct {
@@ -106,9 +106,9 @@ type caseServer struct {
 
 func startCaseServer(t *testing.T, options []string, more []any) *caseServer {
 	t.Helper()
-	bin := os.Getenv("LOBSTER_BIN")
+	bin := os.Getenv("HONK_BIN")
 	if bin == "" {
-		t.Skip("LOBSTER_BIN is not set")
+		t.Skip("HONK_BIN is not set")
 	}
 	var setup struct {
 		Options []string
@@ -117,7 +117,7 @@ func startCaseServer(t *testing.T, options []string, more []any) *caseServer {
 	}
 	readStrict(t, "setup.json", &setup)
 	server := &caseServer{
-		&realServer{database: filepath.Join(t.TempDir(), "test.lobster"), bin: bin},
+		&realServer{database: filepath.Join(t.TempDir(), "test.honk"), bin: bin},
 		map[string]string{}, map[string]*Client{},
 	}
 	server.run(t, "new", server.database)
@@ -288,12 +288,12 @@ func (c conformanceCase) problems(got caseAnswer) []string {
 	want := c.Answer
 	check(want.Status == got.status, "status")
 	for name, value := range map[string]string{
-		"cache-control": "no-store", "x-content-type-options": "nosniff", "lobster-api-version": "1",
+		"cache-control": "no-store", "x-content-type-options": "nosniff", "honk-api-version": "1",
 	} {
 		check(got.headers[name] == value, "header "+name)
 	}
-	id := got.headers["lobster-request-id"]
-	check(len(id) == 32 && strings.Trim(id, "0123456789abcdef") == "", "header lobster-request-id")
+	id := got.headers["honk-request-id"]
+	check(len(id) == 32 && strings.Trim(id, "0123456789abcdef") == "", "header honk-request-id")
 	for name := range got.headers {
 		check(!strings.HasPrefix(name, "access-control"), "a CORS header")
 	}
@@ -327,7 +327,7 @@ func (c conformanceCase) problems(got caseAnswer) []string {
 func (a caseAnswer) stable() caseAnswer {
 	a.headers = maps.Clone(a.headers)
 	delete(a.headers, "date")
-	delete(a.headers, "lobster-request-id")
+	delete(a.headers, "honk-request-id")
 	return a
 }
 
@@ -590,9 +590,9 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		var hash *string
 		for _, header := range c.Headers {
 			switch *header[0] {
-			case "Lobster-File-Expected":
+			case "Honk-File-Expected":
 				hash = header[1]
-			case "Lobster-File-Name":
+			case "Honk-File-Name":
 				file.Name, _ = url.PathUnescape(*header[1])
 			case "Content-Type":
 				file.Type = *header[1]
@@ -700,7 +700,7 @@ func (c conformanceCase) isRefusedByClient() bool {
 		}
 	}
 	return slices.ContainsFunc(c.Headers, func(header [2]*string) bool {
-		return *header[0] == "Lobster-File-Expected" && !isHash(*header[1])
+		return *header[0] == "Honk-File-Expected" && !isHash(*header[1])
 	})
 }
 
@@ -871,7 +871,7 @@ func TestConformanceReads(t *testing.T) {
 		sent = append(sent, r.Method+" "+r.URL.Path)
 		mu.Unlock()
 		w.Header().Set("Retry-After", "0")
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Type", typeJSON)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = io.WriteString(w, `{"error":{"code":"busy","message":"a"}}`)

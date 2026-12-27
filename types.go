@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"encoding/json"
@@ -19,7 +19,7 @@ func hidden(f fmt.State, summary string) { _, _ = io.WriteString(f, summary) }
 
 // Query is a query with its limits.
 type Query struct {
-	// Text is a query in LobsterQuery. Never put a value from a user into it.
+	// Text is a query in HonkQuery. Never put a value from a user into it.
 	Text string
 	// Params has the values for the names in Text: "status" is the name for $status. The server puts
 	// a value in its place after it has read Text, so a value cannot change the query.
@@ -285,7 +285,7 @@ type DryRunResult struct {
 	// when there are none, and only a token with the role admin gets them.
 	RolesChanged ToldList[string]
 	// Outside, OlderVersions and ReuseRisk are texts for a person who renames. They tell what keeps the old name, that
-	// earlier versions of LobsterDB cannot open the database afterwards, and the risk of [Change.ReuseNames]. Each one is
+	// earlier versions of HonkDB cannot open the database afterwards, and the risk of [Change.ReuseNames]. Each one is
 	// empty when the server sent none.
 	Outside, OlderVersions, ReuseRisk string
 	// SchemaKept is as in [WriteResult], but always told.

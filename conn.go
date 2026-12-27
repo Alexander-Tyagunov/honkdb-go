@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"context"
@@ -239,7 +239,7 @@ func (u *connUse) wasSent() bool {
 const (
 	// checkHeader has a random value in each request, and the server sends it back. So an answer to another request,
 	// from a server or a proxy with a defect, is found. It does not show who the server is: TLS does that.
-	checkHeader    = "Lobster-Request-Check"
+	checkHeader    = "Honk-Request-Check"
 	codeWrongCheck = "request_check_failed"
 )
 

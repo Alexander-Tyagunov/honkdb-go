@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bytes"
@@ -64,7 +64,7 @@ func (s *editServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "saved":
 		answerJSON(w, savedAnswer)
 	case "changed":
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.WriteHeader(http.StatusConflict)
 		_, _ = io.WriteString(w, changed)
 	case "changed without a version":
@@ -72,20 +72,20 @@ func (s *editServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, changed)
 	case "changed with a wrong check":
 		w.Header().Set(checkHeader, otherCheck(r.Header.Get(checkHeader)))
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.WriteHeader(http.StatusConflict)
 		_, _ = io.WriteString(w, changed)
 	case "changed and cut":
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.Header().Set("Content-Length", "500")
 		w.WriteHeader(http.StatusConflict)
 		_, _ = io.WriteString(w, changed)
 	case "failed":
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, `{"error":{"code":"internal"}}`)
 	case "later code":
-		w.Header().Set("Lobster-Api-Version", "1")
+		w.Header().Set("Honk-Api-Version", "1")
 		w.WriteHeader(http.StatusConflict)
 		_, _ = io.WriteString(w, `{"error":{"code":"some_later_code"}}`)
 	case "lost":

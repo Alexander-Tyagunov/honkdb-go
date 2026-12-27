@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bytes"
@@ -30,9 +30,9 @@ func TestSDK12_ConnectionStaysOpen(t *testing.T) {
 		"chunk":               jsonHead + "Transfer-Encoding: chunked\r\n\r\n100\r\n{",
 		"redirect body":       "HTTP/1.1 302 Found\r\nLocation: /\r\n" + length + "a",
 		"body of another 2xx": "HTTP/1.1 201 Created\r\n" + length + "a",
-		"error body":          "HTTP/1.1 400 Bad Request\r\nLobster-Api-Version: 1\r\n" + length + "a",
-		"error chunk":         "HTTP/1.1 500 Error\r\nLobster-Api-Version: 1\r\nTransfer-Encoding: chunked\r\n\r\n100\r\na",
-		"error, no length":    "HTTP/1.1 500 Error\r\nLobster-Api-Version: 1\r\n\r\na",
+		"error body":          "HTTP/1.1 400 Bad Request\r\nHonk-Api-Version: 1\r\n" + length + "a",
+		"error chunk":         "HTTP/1.1 500 Error\r\nHonk-Api-Version: 1\r\nTransfer-Encoding: chunked\r\n\r\n100\r\na",
+		"error, no length":    "HTTP/1.1 500 Error\r\nHonk-Api-Version: 1\r\n\r\na",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

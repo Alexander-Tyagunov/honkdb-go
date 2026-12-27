@@ -1,6 +1,6 @@
-# LobsterDB for Go
+# HonkDB for Go
 
-A client for a [LobsterDB](https://github.com/Alexander-Tyagunov/LobsterDB) server.
+A client for a [HonkDB](https://github.com/Alexander-Tyagunov/HonkDB) server.
 It uses only the standard library, and needs Go 1.26.12 or a later 1.26, or Go 1.27.5 or later.
 
 There is no release yet, and the names can change until then.
@@ -11,21 +11,21 @@ There is no release yet, and the names can change until then.
 one of these fields in the meantime, `Edit` reads again and calls the function again. So no change is lost.
 
 ```go
-db, err := lobsterdb.New("http://127.0.0.1:7600", os.Getenv("LOBSTER_TOKEN"))
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
 if err != nil {
 	log.Fatal(err)
 }
 defer db.Close()
 // Warning: this changes item 2. Try it with the demo shop.
-addOne := func(_ context.Context, item *lobsterdb.RecordView) (lobsterdb.Record, error) {
+addOne := func(_ context.Context, item *honkdb.RecordView) (honkdb.Record, error) {
 	quantity, err := item.Int("quantity")
 	if err != nil {
 		return nil, err
 	}
-	return lobsterdb.Record{"quantity": quantity + 1}, nil
+	return honkdb.Record{"quantity": quantity + 1}, nil
 }
 _, err = db.Edit(context.Background(), "items", 2, []string{"quantity"}, addOne, nil)
-if errors.Is(err, lobsterdb.ErrUnknownOutcome) {
+if errors.Is(err, honkdb.ErrUnknownOutcome) {
 	log.Fatal("The change can be saved or not. Look before you make it again.")
 }
 if err != nil {
@@ -39,7 +39,7 @@ the database. The [guide](docs/guide.md#change-a-record) has the details, and th
 ## When the answer is lost
 
 When a connection breaks after a write was sent, the error is `ErrUnknownOutcome`: the changes can be saved or not. With
-the option `WithWriteKeys(true)`, the client can send the write again, and the server saves it only one time. **LobsterDB
+the option `WithWriteKeys(true)`, the client can send the write again, and the server saves it only one time. **HonkDB
 0.1.0 cannot open the database after the first such write.** Read the
 [details](docs/guide.md#repeat-a-write-safely) before you use it.
 
@@ -60,5 +60,5 @@ the option `WithWriteKeys(true)`, the client can send the write again, and the s
 This runs all checks and downloads nothing:
 
 ```bash
-scripts/check.sh /path/to/go /path/to/lobster
+scripts/check.sh /path/to/go /path/to/honk
 ```

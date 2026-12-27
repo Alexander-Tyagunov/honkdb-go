@@ -1,4 +1,4 @@
 *.test
 *.out
-*.lobster
+*.honk
 .DS_Store

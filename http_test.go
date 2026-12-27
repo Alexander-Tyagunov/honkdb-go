@@ -1,4 +1,4 @@
-package lobsterdb
+package honkdb
 
 import (
 	"bufio"
@@ -61,7 +61,7 @@ func send(text string) func(net.Conn, *http.Request) bool {
 	}
 }
 
-const jsonHead = "HTTP/1.1 200 OK\r\nLobster-Api-Version: 1\r\nContent-Type: application/json\r\n"
+const jsonHead = "HTTP/1.1 200 OK\r\nHonk-Api-Version: 1\r\nContent-Type: application/json\r\n"
 
 func TestSDK12_BrokenAnswers(t *testing.T) {
 	const good = `{"columns":[],"types":[],"rows":[],"stats":{"rows":0,"truncated":false}}`
@@ -83,9 +83,9 @@ func TestSDK12_BrokenAnswers(t *testing.T) {
 		"large head":         {jsonHead + "X: " + strings.Repeat("a", 1<<20) + "\r\n\r\n", ErrConnection},
 		"other type":         {strings.Replace(body(good), typeJSON, "text/html", 1), ErrProtocol},
 		"no type":            {strings.Replace(body(good), "Content-Type", "Other", 1), ErrProtocol},
-		"no version":         {strings.Replace(body(good), "Lobster-Api-Version", "Other", 1), ErrProtocol},
+		"no version":         {strings.Replace(body(good), "Honk-Api-Version", "Other", 1), ErrProtocol},
 		"other version":      {strings.Replace(body(good), "Version: 1", "Version: 2", 1), ErrProtocol},
-		"two versions":       {strings.Replace(body(good), "\r\n", "\r\nLobster-Api-Version: 1\r\n", 1), ErrProtocol},
+		"two versions":       {strings.Replace(body(good), "\r\n", "\r\nHonk-Api-Version: 1\r\n", 1), ErrProtocol},
 		"compressed":         {jsonHead + fmt.Sprintf("Content-Encoding: gzip\r\nContent-Length: %d\r\n\r\n%s", len(good), good), ErrProtocol},
 		"no content":         {"HTTP/1.1 204 No Content\r\n\r\n", ErrProtocol},
 		"new protocol":       {"HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: upgrade\r\n\r\n", ErrProtocol},
@@ -137,7 +137,7 @@ func TestSDK12_EndlessAnswers(t *testing.T) {
 	client := newClient(t, endless(jsonHead+chunked))
 	_, err := client.Query(t.Context(), Query{Text: "a"})
 	checkError(t, "answer", err, ErrProtocol)
-	client = newClient(t, endless("HTTP/1.1 400 Bad\r\nLobster-Api-Version: 1\r\n"+chunked))
+	client = newClient(t, endless("HTTP/1.1 400 Bad\r\nHonk-Api-Version: 1\r\n"+chunked))
 	_, err = client.Query(t.Context(), Query{Text: "a"})
 	checkError(t, "error", err, ErrRequest)
 	// The kernel holds some more than the client read.
@@ -225,7 +225,7 @@ func TestSDK13_WritesAreSentOnce(t *testing.T) {
 			var count atomic.Int32
 			address := rawServer(t, func(c net.Conn, r *http.Request) bool {
 				if r.URL.Path == "/healthz" {
-					_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nLobster-Api-Version: 1\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\nok\n")
+					_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nHonk-Api-Version: 1\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\nok\n")
 					return true
 				}
 				count.Add(1)
