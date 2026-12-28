@@ -51,6 +51,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # GitHub makes a missing environment without any protection. The owner sets this variable
+      # in the environment, after its reviewer and its branch.
+      - name: Stop when the environment is not ready
+        env:
+          READY: ${{ vars.RELEASE_READY }}
+        run: test "$READY" = yes
       - name: Make the release and its tag
         env:
           GH_TOKEN: ${{ github.token }}
