@@ -246,6 +246,10 @@ true: the records have their earlier values, and the schema stays as it is.
 operations that change the schema, and
 [Writes](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/server.md#writes) the others.
 
+**A client cannot change roles, triggers or scheduled actions.** The server refuses it with the code `not_allowed`, also
+for a token with the role `admin`, because such a change needs the signature of a
+[person](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/users.md). A dry run of it works.
+
 After the operations `purge` and `remove_history`, `saved.Note` has a text with the next steps. Show it to the person who
 erases the data, because old copies and backups still have the data.
 
@@ -471,6 +475,10 @@ the writer. Each client with a right to write can save a wrong note, also one wi
 Only a token with the role `admin` makes the memory, with the operation `create_memory` or with its first note. Before
 that, others get `ErrAuth` with the code `not_allowed`. **Make a backup first.** Earlier versions of HonkDB cannot
 open the database afterwards.
+
+A token with the role `read` or `write` also needs the
+[right to the notes](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/users.md#notes-of-agents). Without it, the
+server answers as if the database had no notes.
 
 ### Save a note
 

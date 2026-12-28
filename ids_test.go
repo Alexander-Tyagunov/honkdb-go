@@ -70,10 +70,8 @@ func TestServer_RepeatedAnswers(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	admin := server.client(t, "http", "admin")
-	mustWrite(t, admin, collection("notes", "owner", "string", "text", "string"),
-		Operation("set_roles", map[string]any{"roles": []any{
-			map[string]any{"name": "own", "rule": "write notes where owner = me()"},
-		}}))
+	mustWrite(t, admin, collection("notes", "owner", "string", "text", "string"))
+	server.setRole(t, "own", "write notes where owner = me()")
 	const key = "test-of-repeated-answers"
 	var replayed atomic.Bool
 	proxy := serve(t, func(w http.ResponseWriter, r *http.Request) {

@@ -2,8 +2,13 @@ package honkdb
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -31,6 +36,7 @@ type realServer struct {
 	log                    *serverLog
 	isTLS                  bool
 	stop                   func()
+	owner                  *person
 }
 
 // serverLog has the output of a server that still runs.
@@ -143,15 +149,98 @@ func (s *realServer) token(t *testing.T, role string) string {
 	return s.tokenFor(t, role, role)
 }
 
+// tokenFor adds an app that can also use the notes of agents, as far as its role permits it.
 func (s *realServer) tokenFor(t *testing.T, name, role string) string {
 	t.Helper()
-	for _, word := range strings.Fields(s.run(t, "token", "add", s.database, name, "--role", role)) {
-		if strings.HasPrefix(word, "hnk"+"_") {
-			return word
-		}
+	notes := map[string]string{"read": "use", "write": "add"}[role]
+	return s.addUser(t, name, role, cmp.Or(notes, "none"))
+}
+
+// addUser returns the token of an app, or the one-time password of a person.
+func (s *realServer) addUser(t *testing.T, name, role, notes string, more ...string) string {
+	t.Helper()
+	args := []string{"user", "add", s.database, name, "--role", role, "--knowledge", notes, "--days", "1"}
+	return strings.TrimSpace(s.run(t, append(args, more...)...))
+}
+
+// person is somebody who can sign. The client has no call for this, because an app cannot do it.
+type person struct {
+	token string
+	key   ed25519.PrivateKey
+}
+
+// join adds a person, who joins with a one-time password.
+func (s *realServer) join(t *testing.T, name, role, notes string) *person {
+	t.Helper()
+	password := s.addUser(t, name, role, notes, "--person")
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("there is no token in the output")
-	return ""
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret)
+	token := "hnk" + "_" + hex.EncodeToString(secret)
+	s.post(t, "/v1/join", nil, map[string]string{
+		"password": password, "computer": "test", "key_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(token))),
+		"confirm_key": hex.EncodeToString(public),
+	}, "")
+	return &person{token, key}
+}
+
+// sign returns the header for one request of a person, as docs/api/README.md of HonkDB describes it.
+func (s *realServer) sign(t *testing.T, who *person, path string, body []byte) string {
+	t.Helper()
+	var given struct{ Value, Instance string }
+	if err := json.Unmarshal(s.post(t, "/v1/sign", who, nil, ""), &given); err != nil {
+		t.Fatal(err)
+	}
+	text := fmt.Sprintf("honk-signature-1\n%s\n%s\nPOST %s\n%x\n", given.Instance, given.Value, path, sha256.Sum256(body))
+	return given.Value + "." + hex.EncodeToString(ed25519.Sign(who.key, []byte(text)))
+}
+
+// post sends a request that must work, without the client.
+func (s *realServer) post(t *testing.T, path string, who *person, content any, signature string) []byte {
+	t.Helper()
+	var body []byte
+	if content != nil {
+		body, _ = json.Marshal(content)
+	}
+	request, err := http.NewRequest(http.MethodPost, "http://"+s.address+path, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if who != nil {
+		request.Header.Set("Authorization", "Bearer "+who.token)
+	}
+	if signature != "" {
+		request.Header.Set("Honk-Signature", signature)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	answer, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("%s: %d %s", path, response.StatusCode, answer)
+	}
+	return answer
+}
+
+// setRole gives a role of the database its rule while the server runs. A person must sign that.
+func (s *realServer) setRole(t *testing.T, name, rule string) {
+	t.Helper()
+	if s.owner == nil {
+		s.owner = s.join(t, "owner", "admin", "none")
+	}
+	content := map[string]any{"changes": []any{map[string]any{
+		"op": "set_roles", "roles": []any{map[string]string{"name": name, "rule": rule}},
+	}}}
+	body, _ := json.Marshal(content)
+	s.post(t, "/v1/write", s.owner, content, s.sign(t, s.owner, "/v1/write", body))
 }
 
 func (s *realServer) client(t *testing.T, scheme, role string, options ...Option) *Client {

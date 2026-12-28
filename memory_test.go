@@ -376,7 +376,7 @@ func TestServer_Memory(t *testing.T) {
 	worker := server.client(t, "http", "worker")
 	_, err = worker.Remember(ctx, "a", "b")
 	checkCode(t, "a role without the memory", err, ErrAuth, "not_allowed")
-	mustWrite(t, admin, Operation("set_roles", map[string]any{"roles": []any{map[string]any{"name": "worker", "rule": "read products; write memories"}}}))
+	server.setRole(t, "worker", "read products; write memories")
 	if _, err = worker.Remember(ctx, "vat for me", "0%"); err != nil {
 		t.Fatal(err)
 	}

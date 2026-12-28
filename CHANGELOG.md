@@ -43,3 +43,5 @@ The first version of the client, for HonkDB 0.2.0 or later and version 1 of its 
 - `InsertedIDs` of a write has pointers. An entry is `nil` when a repeated answer does not tell the id.
 - An id must be from 1 to 9223372036854775807 and without a zero or a sign in front, in a request and in an answer.
 - An answer can have 131 levels of lists and objects, and its number of levels does not change the time to read it.
+- The client knows the codes `already_used`, `role_in_use` and `wrong_signature` of HonkDB. A write with one of them
+  saved nothing.

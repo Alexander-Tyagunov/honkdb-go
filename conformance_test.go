@@ -3,6 +3,7 @@ package honkdb
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -34,6 +35,7 @@ type conformanceCase struct {
 	Parts                     []any
 	Headers                   [][2]*string
 	Raw                       bool
+	Signed                    bool
 	Times                     int
 	Answer                    struct {
 		Status  int
@@ -101,6 +103,7 @@ func TestConformanceFiles(t *testing.T) {
 type caseServer struct {
 	*realServer
 	tokens  map[string]string
+	people  map[string]*person
 	clients map[string]*Client
 }
 
@@ -111,27 +114,36 @@ func startCaseServer(t *testing.T, options []string, more []any) *caseServer {
 		t.Skip("HONK_BIN is not set")
 	}
 	var setup struct {
-		Options []string
-		Changes []any
-		Tokens  map[string]string
+		Options   []string
+		Changes   []any
+		Tokens    map[string]string
+		People    []string
+		Knowledge map[string]string
 	}
 	readStrict(t, "setup.json", &setup)
 	server := &caseServer{
 		&realServer{database: filepath.Join(t.TempDir(), "test.honk"), bin: bin},
-		map[string]string{}, map[string]*Client{},
+		map[string]string{}, map[string]*person{}, map[string]*Client{},
 	}
 	server.run(t, "new", server.database)
-	server.tokens["owner"] = server.tokenFor(t, "owner", "admin")
-	server.start(t, append(setup.Options, options...)...)
 	body, err := json.Marshal(map[string]any{"changes": append(setup.Changes, more...)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := server.send(t, conformanceCase{Path: "/v1/write", Token: "owner", JSON: body}); got.status != 200 {
-		t.Fatalf("setup: %s", got.body)
+	changes := filepath.Join(filepath.Dir(server.database), "setup.json")
+	if err := os.WriteFile(changes, body, 0o600); err != nil {
+		t.Fatal(err)
 	}
+	server.run(t, "schema", "apply", server.database, "--file", changes)
+	server.start(t, append(setup.Options, options...)...)
 	for name, role := range setup.Tokens {
-		server.tokens[name] = server.tokenFor(t, name, role)
+		notes := cmp.Or(setup.Knowledge[name], "none")
+		if slices.Contains(setup.People, name) {
+			server.people[name] = server.join(t, name, role, notes)
+			server.tokens[name] = server.people[name].token
+		} else {
+			server.tokens[name] = server.addUser(t, name, role, notes)
+		}
 		client, err := New("http://"+server.address, server.tokens[name])
 		if err != nil {
 			t.Fatal(err)
@@ -179,6 +191,9 @@ func (s *caseServer) send(t *testing.T, c conformanceCase) caseAnswer {
 	}
 	if c.Token != "" {
 		head += "Authorization: Bearer " + s.tokens[c.Token] + "\r\n"
+	}
+	if c.Signed {
+		head += "Honk-Signature: " + s.sign(t, s.people[c.Token], c.Path, []byte(body)) + "\r\n"
 	}
 	for name, value := range map[string]string{"Host": s.address, "Content-Length": strconv.Itoa(len(body))} {
 		if !slices.ContainsFunc(c.Headers, func(header [2]*string) bool { return *header[0] == name }) {
@@ -438,7 +453,7 @@ func (s *caseServer) callLoad(ctx context.Context, client *Client, c conformance
 // cannot make, such as one with an unknown member.
 func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows int, err error, ok bool) {
 	client := s.clients[c.Token]
-	if client == nil || c.Raw || c.Times > 1 {
+	if client == nil || c.Raw || c.Signed || c.Times > 1 {
 		return 0, nil, false
 	}
 	address, err := url.Parse(c.Path)
@@ -861,7 +876,7 @@ func TestConformanceReads(t *testing.T) {
 			isRead[method+" "+path] = text == "x-read: true"
 		}
 	}
-	if len(isRead) != 19 {
+	if len(isRead) != 25 {
 		t.Errorf("openapi.yaml has %d calls with x-read", len(isRead))
 	}
 	var mu sync.Mutex
