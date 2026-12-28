@@ -2,7 +2,7 @@
 
 | | Version |
 | --- | --- |
-| HonkDB in the tests | 0.2.0, not released, commit `c24aa89345aaa9a456f275c2340da8b1e90da8eb6e93de4de13d2ff020eefbd8` |
+| HonkDB in the tests | a build of 0.2.0 from before the first release, commit `c24aa89345aaa9a456f275c2340da8b1e90da8eb6e93de4de13d2ff020eefbd8` |
 | [Cases of HonkDB for each client](conformance/cases/README.md) | 1.28, from the same commit |
 | Version of the API | 1 |
 | Go | 1.27.5. Before the rename to HonkDB, also 1.26.12 |
@@ -34,6 +34,6 @@ this part opens the database. This is so with each client.
 ## Not tested
 
 - Windows.
-- An installation with `go get`, because there is no release.
+- An installation with `go get`.
 - A database or an answer over the internet. The tests use servers on the same computer.
 - The list of known vulnerabilities. No tool compared it with this code yet.
