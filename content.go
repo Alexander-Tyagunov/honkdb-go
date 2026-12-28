@@ -14,10 +14,11 @@ import (
 
 // contentOps are the operations with a result in content.
 var contentOps = strings.Fields(`set_type delete_type add_document move_document delete_document restore_document
-	add_blocks set_block move_block delete_block publish go_back erase_version`)
+	add_blocks set_block move_block delete_block publish go_back erase_version set_settings
+	delete_settings`)
 
 // expectsNoRecord has the operations whose expected is a version or a hash. For them, null has a meaning.
-var expectsNoRecord = []string{"publish", "go_back", "set_type"}
+var expectsNoRecord = []string{"publish", "go_back", "set_type", "delete_type", "set_settings", "delete_settings"}
 
 // Content is the answer of [Client.Content].
 type Content struct {

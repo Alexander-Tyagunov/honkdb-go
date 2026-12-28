@@ -47,5 +47,7 @@ The first version of the client, for HonkDB 0.2.0 or later and version 1 of its 
   saved nothing.
 - `Content` reads the content of a website, which is a draft in HonkDB. `Write` and `DryRun` take its operations, and
   their results have `Content`. Before, the client refused the `expected` of `publish`, `go_back` and `set_type`.
+- The client knows the operations `set_settings` and `delete_settings` for the content of a website, and the codes
+  `no_content` and `content_exists`. Before, it refused the `expected` of `delete_type`.
 - A note can be about one record, with `NoteAbout` and `NoteRecord`, and name its proof with `NoteCites`. `Recall` takes
   `RecallRecord`, `RecallIDs` and `RecallSteps`, and `Steps` in the result tells how it came to each note.

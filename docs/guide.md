@@ -490,8 +490,9 @@ for members != nil {
 
 `Write` and `DryRun` take the [operations for the
 content](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/website.md#change-a-draft) with `Operation`,
-together with other changes. `Content.Get()` of the result has one JSON object for each of them, in their order, for
-example with the id of a new document. This program publishes the first page. It needs the role `admin`:
+together with other changes. `Content.Get()` of the result has one JSON object for each operation except
+`create_content`, in their order, for example with the id of a new document. This program publishes the first page. It
+needs the role `admin`:
 
 ```go
 db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
@@ -546,6 +547,12 @@ if results, isTold := done.Content.Get(); isTold && json.Unmarshal(results[0], &
   this means: the whole write is saved. Do not send it again.
 - `expected` of `publish` is the version that visitors see, and nil before the first one. Here nil is a value, and not
   a comparison that got lost.
+- `expected` of `set_type`, `delete_type`, `set_settings` and `delete_settings` is the `sha256` that you read. For
+  something new, leave it out or give nil.
+- `remove` of `publish` takes documents off the site and keeps their drafts. **A removed page is not secret**, because
+  an earlier version still has it. `still_in` in the dry run names these versions, but looks only at the last 20. Only
+  `erase_version` removes a version for ever.
+- **Never take the `version` for a question from the address of a visitor.** Else each visitor can read removed pages.
 - `seen` is the `revision` that you read. When somebody changed the same block after it, the error is
   `ErrRecordChanged`, and nothing is saved.
 

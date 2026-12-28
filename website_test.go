@@ -92,6 +92,12 @@ func TestWebsite_ResultsOfAWrite(t *testing.T) {
 	answer := ""
 	client := newClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) { answerJSON(w, answer) }).URL)
 	publish, other := publishMark(), Delete("a", 1)
+	// The hash of a type or of shared settings is not a comparison with a record.
+	shared := []Change{
+		Operation("set_settings", map[string]any{"name": "spacing", "settings": []any{}, "expected": nil}),
+		Operation("delete_settings", map[string]any{"name": "spacing", "expected": "a hash"}),
+		Operation("delete_type", map[string]any{"name": "hero", "expected": "a hash"}),
+	}
 	for _, test := range []struct {
 		name    string
 		changes []Change
@@ -105,6 +111,8 @@ func TestWebsite_ResultsOfAWrite(t *testing.T) {
 		{"without a result", []Change{Operation("create_content", nil)}, "", 0},
 		// The write can be saved, so a missing member is not an error.
 		{"missing", []Change{publish}, "", -1},
+		{"shared settings", shared, `[{"a":1},{"a":2},{"a":3}]`, 3},
+		{"one of three", shared, `[{"a":1}]`, -2},
 		{"one of two", []Change{publish, publish}, `[{"version":1}]`, -2},
 		{"too many", []Change{publish}, `[{"version":1},{"version":2}]`, -2},
 		{"a number", []Change{publish}, "[1]", -2},

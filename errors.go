@@ -222,11 +222,12 @@ const (
 
 // knownCodes are the codes in the API contract after which a write saved nothing. After a code of a
 // later server, the write can be saved.
-var knownCodes = strings.Fields(`already_used backup_running broken_link busy check_failed cursor_expired disk_full forbidden id_exists
-	invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed name_retired no_backup_dir no_views
-	not_allowed not_found not_unique note_exists owner_only query_timeout query_too_large rate_limited record_changed
-	record_not_found request_timeout request_too_large required result_too_large role_in_use roles_can_use same_name too_many_renames
-	unauthorized unknown_name write_too_large wrong_host wrong_signature`)
+var knownCodes = strings.Fields(`already_used backup_running broken_link busy check_failed content_exists cursor_expired disk_full forbidden
+	id_exists invalid_input invalid_query invalid_request invalid_value key_reused method_not_allowed name_retired
+	no_backup_dir no_content no_views not_allowed not_found not_unique note_exists owner_only query_timeout
+	query_too_large rate_limited record_changed record_not_found request_timeout request_too_large required
+	result_too_large role_in_use roles_can_use same_name too_many_renames unauthorized unknown_name write_too_large
+	wrong_host wrong_signature`)
 
 const (
 	lookAtData = "this version of the client does not know the code. Look at what is saved before you send the write again"
