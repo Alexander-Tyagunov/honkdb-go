@@ -15,9 +15,9 @@ The first version of the client, for HonkDB 0.2.0 or later and version 1 of its 
   only `ReuseNames` with a token that has the role `admin` uses it again. HonkDB 0.2.0 without this part and earlier
   versions cannot open the database after the first rename.
 - `Client.Remember`, `Client.Recall` and `Client.Forget`: notes that agents and people save for each other. `Remember`
-  and `Forget` also go into a `Write` together with other changes. `ErrNoteExists` tells that the topic has another text.
-  `NoteLinks` names other notes, and `NoteVector` with `RecallVector` compares meanings from a model of the program.
-  A note is sent one time, also with keys. HonkDB 0.2.0 without this part and earlier versions cannot open the
+  and `Forget` also go into a `Write` together with other changes. `ErrNoteExists` tells that the topic has another
+  text. `NoteLinks` names other notes, and `NoteVector` with `RecallVector` compares meanings from a model of the
+  program. A note is sent one time, also with keys. HonkDB 0.2.0 without this part and earlier versions cannot open the
   database after the memory is made.
 - `TryPattern`: the server explains a pattern and tries it on texts and on a field. It is a draft.
 - `Schema`: the collections, fields and rules that the token can see.
@@ -45,3 +45,7 @@ The first version of the client, for HonkDB 0.2.0 or later and version 1 of its 
 - An answer can have 131 levels of lists and objects, and its number of levels does not change the time to read it.
 - The client knows the codes `already_used`, `role_in_use` and `wrong_signature` of HonkDB. A write with one of them
   saved nothing.
+- `Content` reads the content of a website, which is a draft in HonkDB. `Write` and `DryRun` take its operations, and
+  their results have `Content`. Before, the client refused the `expected` of `publish`, `go_back` and `set_type`.
+- A note can be about one record, with `NoteAbout` and `NoteRecord`, and name its proof with `NoteCites`. `Recall` takes
+  `RecallRecord`, `RecallIDs` and `RecallSteps`, and `Steps` in the result tells how it came to each note.

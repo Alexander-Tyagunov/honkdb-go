@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -33,6 +34,19 @@ func NoteAlso(words string) NoteOption { return notePart("also", words) }
 // NoteAbout names the collection that the note is about.
 func NoteAbout(collection string) NoteOption { return notePart("about", collection) }
 
+// NoteRecord says that the note is about one record of the collection in [NoteAbout], and not about all of them. Only a
+// client that can read the record gets the note.
+func NoteRecord(id int64) NoteOption { return notePart("record", id) }
+
+// NoteCites names the records that show why the note is true, such as "orders/17". The server takes at most 8.
+func NoteCites(records ...string) NoteOption {
+	cites := make([]any, len(records))
+	for i, record := range records {
+		cites[i] = record
+	}
+	return notePart("cites", cites)
+}
+
 // NoteSpace tells for whom or what the note is, such as "user:42". It protects nothing: each client can name each space.
 func NoteSpace(space string) NoteOption { return notePart("space", space) }
 
@@ -52,12 +66,14 @@ func NoteUntil(end time.Time) NoteOption {
 }
 
 // NoteLinks names other notes that belong to this one, by [Note.ID]. The server takes at most 8.
-func NoteLinks(ids ...int64) NoteOption {
-	links := make([]any, len(ids))
+func NoteLinks(ids ...int64) NoteOption { return notePart("links", listOfIDs(ids)) }
+
+func listOfIDs(ids []int64) []any {
+	list := make([]any, len(ids))
 	for i, id := range ids {
-		links[i] = id
+		list[i] = id
 	}
-	return notePart("links", links)
+	return list
 }
 
 // NoteVector adds the meaning of the text. Nobody checks that it belongs to the text.
@@ -140,6 +156,11 @@ type Note struct {
 	Pinned                     bool
 	// Links has the ids of the linked notes that this client can get. The note can have more of them.
 	Links []int64
+	// Record is the id of the record in the collection About, and 0 for a note that is not about one record.
+	Record int64
+	// Cites has the records that show why the note is true, such as "orders/17". It has only those that this client can
+	// read. The note can have more of them.
+	Cites []string
 	// Until is the zero time for a note without an end.
 	Until time.Time
 	// By is the name of the token that wrote the note. Role is "admin", "write" or a role of the database. The server
@@ -158,6 +179,30 @@ func (n Note) Format(f fmt.State, _ rune) { hidden(f, n.summary()) }
 // LogValue hides them in log/slog.
 func (n Note) LogValue() slog.Value { return slog.StringValue(n.summary()) }
 
+// RecallStep tells how a recall came to a record or to a note. Follow From to see the whole way. It ends, because From is
+// always an earlier step.
+type RecallStep struct {
+	// Note is the id of a note, which can be missing in [Recalled.Notes]. It is 0 when the step has a Record.
+	Note int64
+	// Record is a record, such as "orders/17". It is empty when the step has a Note.
+	Record string
+	// By is "start", "data" for a link field, "about", "words", "meaning", "link" for a link between two notes, or a later
+	// word.
+	By string
+	// From is the place of the earlier step in [Recalled.Steps], and nil for a step without one.
+	From *int
+	// Score is nil when the step has none. Compare it only with others of the same answer.
+	Score *float64
+}
+
+func (s RecallStep) summary() string { return "RecallStep" }
+
+// Format hides the record.
+func (s RecallStep) Format(f fmt.State, _ rune) { hidden(f, s.summary()) }
+
+// LogValue hides the record in log/slog.
+func (s RecallStep) LogValue() slog.Value { return slog.StringValue(s.summary()) }
+
 // Recalled is the answer of [Client.Recall].
 type Recalled struct {
 	// Notes has the notes that fit, with the best one first.
@@ -167,6 +212,8 @@ type Recalled struct {
 	// FromOthers is the number of notes that fit, are not here and come from clients with a role of the database. For a
 	// client with such a role it is always 0, which does not mean that there are none.
 	FromOthers int64
+	// Steps is empty without [RecallSteps].
+	Steps []RecallStep
 	// RequestID finds the call in the log of the server.
 	RequestID string
 }
@@ -214,8 +261,8 @@ func recallPart(name string, value any) RecallOption {
 	return func(request map[string]any) { request[name] = value }
 }
 
-// RecallText is the question. The server compares words and not meanings. Without it and [RecallVector], the pinned notes
-// come first, and then the newest ones.
+// RecallText is the question. The server compares the words and the meaning, and its small model knows English. Without it
+// and [RecallVector], the pinned notes come first, and then the newest ones.
 func RecallText(question string) RecallOption { return recallPart("text", question) }
 
 // RecallVector is the meaning of the question. Send [RecallText] too: a note without a vector of the same model is found
@@ -227,6 +274,17 @@ func RecallTopic(topic string) RecallOption { return recallPart("topic", topic) 
 
 // RecallAbout returns only notes about this collection.
 func RecallAbout(collection string) RecallOption { return recallPart("about", collection) }
+
+// RecallRecord starts at this record of the collection in [RecallAbout]. The answer has its notes, those of the records
+// that it links to, those of its collection, and then those of the complete database.
+func RecallRecord(id int64) RecallOption { return recallPart("record", id) }
+
+// RecallIDs returns only these notes, such as those of [Note.Links]. An id that this client cannot get is no error. The
+// client refuses an empty list, because without the filter the answer has other notes. The server takes at most 50.
+func RecallIDs(ids ...int64) RecallOption { return recallPart("ids", listOfIDs(ids)) }
+
+// RecallSteps asks for [Recalled.Steps].
+func RecallSteps() RecallOption { return recallPart("steps", true) }
 
 // RecallSpace adds the notes of this space. Without it, only notes without a space come.
 func RecallSpace(space string) RecallOption { return recallPart("space", space) }
@@ -261,6 +319,12 @@ func (c *Client) Recall(ctx context.Context, options ...RecallOption) (*Recalled
 		if name == "vector" && !isVector(value) {
 			return nil, refuse(wrongVector)
 		}
+		if name == "record" && !isIDToSend(value) {
+			return nil, refuse(wrongRecord)
+		}
+		if ids, _ := value.([]any); name == "ids" && (len(ids) == 0 || !areLinks(value)) {
+			return nil, refuse("ids of a recall must be a list of the ids of notes that is not empty")
+		}
 		if text, isText := value.(string); isText && isBlank(text) {
 			return nil, refuse(name + " of a recall must not be empty. Without this filter, leave it out")
 		}
@@ -273,6 +337,7 @@ func (c *Client) Recall(ctx context.Context, options ...RecallOption) (*Recalled
 		Notes  json.RawMessage `json:"notes"`
 		More   *int64          `json:"more"`
 		Others *int64          `json:"from_others"`
+		Steps  json.RawMessage `json:"steps"`
 	}
 	if err := decode("recall", got.body, &answer); err != nil {
 		return nil, err
@@ -282,7 +347,44 @@ func (c *Client) Recall(ctx context.Context, options ...RecallOption) (*Recalled
 	if !ok || answer.More == nil || *answer.More < 0 || answer.Others == nil || *answer.Others < 0 {
 		return nil, wrongAnswer("recall", got.body, most)
 	}
-	return &Recalled{notes, *answer.More, *answer.Others, got.requestID()}, nil
+	count := newLimit("steps", maxEntries)
+	// The server leaves out an empty list.
+	steps, ok := optionalList(answer.Steps, count, func(raw []byte) (RecallStep, bool) { return readStep(raw, count.all-1) })
+	if !ok {
+		return nil, wrongAnswer("recall", got.body, count)
+	}
+	return &Recalled{notes, *answer.More, *answer.Others, steps, got.requestID()}, nil
+}
+
+// readStep reads the step at this place. It must come from an earlier one, so that a program that follows the steps comes
+// to an end.
+func readStep(raw []byte, at int) (RecallStep, bool) {
+	var read struct {
+		Note   json.RawMessage `json:"note"`
+		Record json.RawMessage `json:"record"`
+		By     string          `json:"by"`
+		From   json.RawMessage `json:"from"`
+		Score  json.RawMessage `json:"score"`
+	}
+	if !readObject(raw, &read) || read.By == "" || (read.Note == nil) == (read.Record == nil) {
+		return RecallStep{}, false
+	}
+	step, ok := RecallStep{By: read.By}, true
+	if read.Note != nil {
+		step.Note, ok = readID(read.Note)
+	} else {
+		step.Record, ok = readText(read.Record)
+		ok = ok && step.Record != ""
+	}
+	if read.From != nil {
+		from, err := strconv.Atoi(string(read.From))
+		step.From, ok = &from, ok && err == nil && from >= 0 && from < at
+	}
+	if read.Score != nil {
+		score, err := strconv.ParseFloat(string(read.Score), 64)
+		step.Score, ok = &score, ok && err == nil
+	}
+	return step, ok
 }
 
 func readNote(raw []byte) (Note, bool) {
@@ -296,6 +398,8 @@ func readNote(raw []byte) (Note, bool) {
 		Source  string          `json:"source"`
 		Pinned  bool            `json:"pinned"`
 		Links   json.RawMessage `json:"links"`
+		Record  json.RawMessage `json:"record"`
+		Cites   json.RawMessage `json:"cites"`
 		Until   *time.Time      `json:"until"`
 		By      string          `json:"by"`
 		Role    string          `json:"role"`
@@ -309,15 +413,20 @@ func readNote(raw []byte) (Note, bool) {
 	}
 	id, hasID := readID(read.ID)
 	links, ok := optionalList(read.Links, newLimit("links", maxEntries), readID)
+	cites, hasCites := optionalList(read.Cites, newLimit("cites", maxEntries), readText)
+	record, hasRecord := int64(0), true
+	if read.Record != nil {
+		record, hasRecord = readID(read.Record)
+	}
 	note := Note{
 		ID: id, Topic: read.Topic, Text: read.Text, Also: read.Also, About: read.About, Space: read.Space,
-		Source: read.Source, Pinned: read.Pinned, Links: links, By: read.By, Role: read.Role, Version: read.Version,
+		Source: read.Source, Pinned: read.Pinned, Links: links, Record: record, Cites: cites, By: read.By, Role: read.Role, Version: read.Version,
 		Created: read.Created.UTC(), Updated: read.Updated.UTC(),
 	}
 	if read.Until != nil {
 		note.Until = read.Until.UTC()
 	}
-	return note, hasID && ok
+	return note, hasID && ok && hasCites && hasRecord
 }
 
 // readSavedNotes reads notes of an answer. It must have one for each remember. A repeated answer has none.
@@ -367,6 +476,14 @@ func checkNote(op, name string, value any) error {
 		if !areLinks(value) {
 			return refuse("links of a note must be a list of the ids of notes. Leave it out when the note has none")
 		}
+	case "record":
+		if !isIDToSend(value) {
+			return refuse(wrongRecord)
+		}
+	case "cites":
+		if !areCites(value) {
+			return refuse("cites of a note must be a list of records, such as orders/17. Leave it out when the note has none")
+		}
 	case "vector":
 		if !isVector(value) {
 			return refuse(wrongVector)
@@ -392,6 +509,8 @@ func isVersion(value any) bool {
 
 const wrongVector = "a vector needs the name of a model and at least one number, and each number must be finite"
 
+const wrongRecord = "record must be the id of the record, from 1 to 9223372036854775807. Without one, leave it out"
+
 func isVector(value any) bool {
 	text, err := appendJSON(nil, value)
 	var read struct {
@@ -405,6 +524,14 @@ func isVector(value any) bool {
 func areLinks(value any) bool {
 	text, err := appendJSON(nil, value)
 	return err == nil && items(text, func(id []byte) bool { return isIDToSend(json.RawMessage(id)) })
+}
+
+func areCites(value any) bool {
+	text, err := appendJSON(nil, value)
+	return err == nil && items(text, func(raw []byte) bool {
+		cite, isText := readText(raw)
+		return isText && !isBlank(cite)
+	})
 }
 
 func isBlank(text string) bool { return strings.TrimSpace(text) == "" }

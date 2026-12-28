@@ -520,7 +520,8 @@ func (s *caseServer) callClient(ctx context.Context, c conformanceCase) (rows in
 		}
 		return 0, err, true
 	case " /v1/recall":
-		if !only("text", "topic", "about", "space", "pinned", "from_others", "limit", "max_bytes", "vector") {
+		if !only("text", "topic", "about", "space", "pinned", "from_others", "limit", "max_bytes", "vector",
+			"record", "ids", "steps") {
 			return 0, nil, false
 		}
 		var options []RecallOption
@@ -901,6 +902,7 @@ func TestConformanceReads(t *testing.T) {
 		"dry run":  func() error { _, err := client.DryRun(ctx, []Change{Delete("a", 1)}, nil); return err },
 		"history":  func() error { _, err := client.History(ctx, HistoryRequest{}); return err },
 		"recall":   func() error { _, err := client.Recall(ctx); return err },
+		"content":  func() error { _, err := client.Content(ctx, "pages", nil); return err },
 		"pattern":  func() error { _, err := client.TryPattern(ctx, "a"); return err },
 		"schema":   func() error { _, err := client.Schema(ctx); return err },
 		"export":   func() error { _, err := client.Export(ctx, Query{Text: "a"}); return err },
@@ -929,7 +931,7 @@ func TestConformanceReads(t *testing.T) {
 			repeated++
 		}
 	}
-	if repeated != 10 {
+	if repeated != 11 {
 		t.Errorf("the client repeated %d calls", repeated)
 	}
 }

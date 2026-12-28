@@ -48,8 +48,9 @@ func TestMemory_Requests(t *testing.T) {
 	}
 	end := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
 	_, err = client.Remember(ctx, "a", "b", NoteAlso("c"), NoteAbout("d"), NoteSpace("e"), NoteSource("f"), NotePinned(false),
-		NoteUntil(end), NoteReplaces(3), NoteReason("g"), NoteLinks(4, 5), NoteVector(Vector{"m", []float32{0.1, -2}}))
-	check(err, "/v1/write", `{"changes":[{"about":"d","also":"c","links":[4,5],"op":"remember","pinned":false,"replaces":3,"source":"f",`+
+		NoteUntil(end), NoteReplaces(3), NoteReason("g"), NoteLinks(4, 5), NoteVector(Vector{"m", []float32{0.1, -2}}),
+		NoteRecord(6), NoteCites("orders/17"))
+	check(err, "/v1/write", `{"changes":[{"about":"d","also":"c","cites":["orders/17"],"links":[4,5],"op":"remember","pinned":false,"record":6,"replaces":3,"source":"f",`+
 		`"space":"e","text":"b","topic":"a","until":"2027-01-02T03:04:05Z","vector":{"model":"m","values":[0.1,-2]}}],"reason":"g"}`)
 	_, err = client.Remember(ctx, "a", "b", NoteLinks())
 	check(err, "/v1/write", `{"changes":[{"links":[],"op":"remember","text":"b","topic":"a"}]}`)
@@ -57,8 +58,8 @@ func TestMemory_Requests(t *testing.T) {
 	_, err = client.Recall(ctx)
 	check(err, "/v1/recall", `{}`)
 	_, err = client.Recall(ctx, RecallText("a"), RecallTopic("b"), RecallAbout("c"), RecallSpace("d"), RecallPinned(),
-		RecallFromOthers(), RecallLimit(60), RecallMaxBytes(0), RecallVector(Vector{"m", []float32{1}}))
-	check(err, "/v1/recall", `{"about":"c","from_others":true,"limit":60,"max_bytes":0,"pinned":true,"space":"d","text":"a","topic":"b",`+
+		RecallFromOthers(), RecallLimit(60), RecallMaxBytes(0), RecallVector(Vector{"m", []float32{1}}), RecallRecord(7), RecallIDs(1, 2), RecallSteps())
+	check(err, "/v1/recall", `{"about":"c","from_others":true,"ids":[1,2],"limit":60,"max_bytes":0,"pinned":true,"record":7,"space":"d","steps":true,"text":"a","topic":"b",`+
 		`"vector":{"model":"m","values":[1]}}`)
 
 	// What a program has lost is refused, and not left out.
@@ -83,12 +84,14 @@ func TestMemory_Requests(t *testing.T) {
 	refused("a link", err)
 	for _, option := range []RecallOption{
 		RecallText(""), RecallTopic(" "), RecallAbout("\t"), RecallSpace(""), RecallLimit(-1), RecallMaxBytes(-1),
+		RecallRecord(0), RecallRecord(-1), RecallIDs(), RecallIDs(1, 0), recallPart("ids", []any{nil}), recallPart("record", nil),
 	} {
 		_, err = client.Recall(ctx, option)
 		refused("a filter", err)
 	}
 	for _, option := range []NoteOption{
 		NoteAlso(""), NoteAbout(" "), NoteSpace(""), NoteSource("\n"), NoteUntil(time.Time{}), NoteReplaces(0), NoteReplaces(-1),
+		NoteRecord(0), NoteRecord(-1), NoteCites("orders/17", " "),
 	} {
 		_, err = client.Remember(ctx, "a", "b", option)
 		refused("an option", err)
@@ -100,7 +103,9 @@ func TestMemory_Requests(t *testing.T) {
 	for name, values := range map[string][]any{
 		"also": {nil, "", " ", 1, json.RawMessage("null"), json.RawMessage(` "" `)}, "about": {nil, ""}, "space": {nil, " "},
 		"source": {nil, ""}, "until": {nil, ""}, "pinned": {nil, json.RawMessage(" null ")},
-		"links": {nil, 4, "4", []any{nil}, []any{true}, []any{"x"}, json.RawMessage("null"), json.RawMessage("[4, 0]")},
+		"record": {nil, "", 0, -1, "01", "orders/17", true, 1.0, []any{1}, map[string]any{}, json.RawMessage("null")},
+		"cites":  {nil, "orders/17", []any{1}, []any{nil}, []any{""}, []any{" "}, map[string]any{}, json.RawMessage("null")},
+		"links":  {nil, 4, "4", []any{nil}, []any{true}, []any{"x"}, json.RawMessage("null"), json.RawMessage("[4, 0]")},
 		"vector": {
 			nil, "m", []any{1}, map[string]any{"model": "m"}, map[string]any{"values": []any{1}}, json.RawMessage("null"),
 			map[string]any{"model": "m", "values": []any{nil}}, map[string]any{"model": "m", "values": []any{math.NaN()}},
@@ -129,7 +134,7 @@ func TestMemory_Requests(t *testing.T) {
 func TestMemory_Recall(t *testing.T) {
 	answer := ""
 	client := newClient(t, serve(t, func(w http.ResponseWriter, _ *http.Request) { answerJSON(w, answer) }).URL)
-	full := strings.TrimSuffix(oneNote, "}") + `,"also":"c","about":"d","space":"e","source":"f","pinned":true,"until":"2027-01-01T00:00:00Z","links":["5","6"],"new":[1]}`
+	full := strings.TrimSuffix(oneNote, "}") + `,"also":"c","about":"d","space":"e","source":"f","pinned":true,"until":"2027-01-01T00:00:00Z","links":["5","6"],"record":"8","cites":["orders/17"],"new":[1]}`
 	answer = `{"notes":[` + oneNote + "," + full + `],"more":3,"from_others":4,"new":1}`
 	got, err := client.Recall(t.Context())
 	if err != nil {
@@ -138,10 +143,11 @@ func TestMemory_Recall(t *testing.T) {
 	want := Note{
 		ID: 9007199254740993, Topic: "a", Text: markValue, By: "b", Role: "write", Version: 2,
 		Created: time.Date(2026, 12, 25, 18, 0, 0, 0, time.UTC), Updated: time.Date(2026, 12, 25, 18, 0, 1, 5e8, time.UTC), Links: []int64{},
+		Cites: []string{},
 	}
 	other := want
 	other.Also, other.About, other.Space, other.Source, other.Pinned = "c", "d", "e", "f", true
-	other.Links = []int64{5, 6}
+	other.Links, other.Record, other.Cites = []int64{5, 6}, 8, []string{"orders/17"}
 	other.Until = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	if !reflect.DeepEqual(got.Notes, []Note{want, other}) || got.More != 3 || got.FromOthers != 4 {
 		t.Error("the notes are wrong")
@@ -160,6 +166,8 @@ func TestMemory_Recall(t *testing.T) {
 		{`"text":"` + markValue + `",`, ""}, {`"topic":"a",`, ""}, {`"created":"2026-12-25T18:00:00Z",`, ""},
 		{`2026-12-25T18:00:00Z`, "today"}, {`"by":"b"`, `"by":"b","by":"c"`}, {`"by":"b"`, `"By":"b"`},
 		{`"by"`, `"links":["0"],"by"`}, {`"by"`, `"links":null,"by"`}, {`"by"`, `"Links":[],"by"`},
+		{`"by"`, `"record":"0","by"`}, {`"by"`, `"record":7,"by"`}, {`"by"`, `"record":null,"by"`}, {`"by"`, `"record":"orders/7","by"`},
+		{`"by"`, `"cites":null,"by"`}, {`"by"`, `"cites":"a/1","by"`}, {`"by"`, `"cites":[1],"by"`},
 	} {
 		wrong = append(wrong, `{"notes":[`+strings.Replace(oneNote, part[0], part[1], 1)+`],"more":0,"from_others":0}`)
 	}

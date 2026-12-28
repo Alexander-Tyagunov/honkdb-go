@@ -673,13 +673,31 @@ const (
 func runExamples(t *testing.T, address, token, rows string) string {
 	t.Helper()
 	folder := t.TempDir()
+	out, err := buildExamples(t, folder, address, token, "write", "", "files", "edit", "addFields", "replaceFile", "memory",
+		"tryPattern", "schema", "export", "load").CombinedOutput()
+	if err != nil || rows != "" && string(out) != "3\n1\n"+rows {
+		t.Errorf("got %s, %v", out, err)
+	}
+	if text, err := os.ReadFile(filepath.Join(folder, "bill.txt")); err != nil || string(text) != "24.50 EUR\n" {
+		t.Errorf("the download is %q, %v", text, err)
+	}
+	return string(out)
+}
+
+// buildExamples makes a program that runs these examples in the folder.
+func buildExamples(t *testing.T, folder, address, token string, names ...string) *exec.Cmd {
+	t.Helper()
 	source, err := os.ReadFile("example_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	program := strings.Replace(string(source), "package honkdb_test", "package main", 1)
 	program = strings.ReplaceAll(program, "127.0.0.1:7600", address)
-	program += "\nfunc main() {\n\tExample_write()\n\tExample()\n\tExample_files()\n\tExample_edit()\n\tExample_addFields()\n\tExample_replaceFile()\n\tExample_memory()\n\tExample_tryPattern()\n\tExample_schema()\n\tExample_export()\n\tExample_load()\n}\n"
+	program += "\nfunc main() {\n"
+	for _, name := range names {
+		program += "\t" + strings.TrimSuffix("Example_"+name, "_") + "()\n"
+	}
+	program += "}\n"
 	module, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
@@ -710,7 +728,7 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	}
 	// With an empty cache on a busy computer, the compiler needs more than a minute.
 	ctx, stop := context.WithTimeout(t.Context(), 5*time.Minute)
-	defer stop()
+	t.Cleanup(stop)
 	build := exec.CommandContext(ctx, goProgram, "build", "-o", "example", ".")
 	build.Dir, build.Env = folder, goEnvironment(folder)
 	if out, err := build.CombinedOutput(); err != nil {
@@ -720,14 +738,7 @@ func runExamples(t *testing.T, address, token, rows string) string {
 	command.Dir = folder
 	// BLD-11: nothing of the person who runs the test, such as a sign-in or a token, goes to the example.
 	command.Env = []string{"HONK_TOKEN=" + token}
-	out, err := command.CombinedOutput()
-	if err != nil || rows != "" && string(out) != "3\n1\n"+rows {
-		t.Errorf("got %s, %v", out, err)
-	}
-	if text, err := os.ReadFile(filepath.Join(folder, "bill.txt")); err != nil || string(text) != "24.50 EUR\n" {
-		t.Errorf("the download is %q, %v", text, err)
-	}
-	return string(out)
+	return command
 }
 
 // goEnvironment has only what the compiler needs. It downloads nothing.
@@ -767,7 +778,7 @@ func TestGuideQuotesTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for page, count := range map[string]int{"docs/guide.md": 11, "README.md": 1} {
+	for page, count := range map[string]int{"docs/guide.md": 14, "README.md": 1} {
 		text, err := os.ReadFile(page)
 		if err != nil {
 			t.Fatal(err)

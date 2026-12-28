@@ -263,6 +263,7 @@ func readSaved(got answer, sent asked, fields *limit) (*WriteResult, bool) {
 		SchemaKept  bool            `json:"schema_kept"`
 		Note        string          `json:"note"`
 		Notes       json.RawMessage `json:"notes"`
+		Content     json.RawMessage `json:"content"`
 	}
 	if decode("write", got.body, &answer) != nil || !answer.Committed || answer.Change < 0 {
 		return nil, false
@@ -291,7 +292,9 @@ func readSaved(got answer, sent asked, fields *limit) (*WriteResult, bool) {
 	saved.Renamed, hasRenamed = readRenamed(answer.Renamed, sent.renames || isReplayed, fields)
 	var hasNotes bool
 	saved.Notes, hasNotes = readSavedNotes(answer.Notes, sent, false, isReplayed)
-	return saved, hasIDs && hasTypes && hasDefaults && hasLists && hasRenamed && hasNotes &&
+	var hasContent bool
+	saved.Content, hasContent = readContentResults(answer.Content, sent)
+	return saved, hasIDs && hasTypes && hasDefaults && hasLists && hasRenamed && hasNotes && hasContent &&
 		hasUniqueNames(answer.Triggers)
 }
 
@@ -324,6 +327,7 @@ func (c *Client) DryRun(
 		Risk        string          `json:"reuse_risk"`
 		SchemaKept  bool            `json:"schema_kept"`
 		Notes       json.RawMessage `json:"notes"`
+		Content     json.RawMessage `json:"content"`
 	}
 	if decode("dry run", got.body, &answer) != nil || answer.Committed || !answer.DryRun {
 		// Without a clear word that this was a dry run, nothing shows that the changes were not saved.
@@ -336,14 +340,15 @@ func (c *Client) DryRun(
 	renamed, hasRenamed := readRenamed(answer.Renamed, sent.renames, fields)
 	roles, hasRoles := toldTexts(answer.Roles, fields)
 	notes, hasNotes := readSavedNotes(answer.Notes, sent, true, false)
-	if !ok || !hasTypes || !hasLists || !hasRenamed || !hasRoles || !hasNotes || answer.More < 0 ||
+	content, hasContent := readContentResults(answer.Content, sent)
+	if !ok || !hasTypes || !hasLists || !hasRenamed || !hasRoles || !hasNotes || !hasContent || answer.More < 0 ||
 		!hasUniqueNames(answer.Triggers) {
 		return nil, wrongAnswer("dry run", got.body, most, fields)
 	}
 	return &DryRunResult{
 		Records: records, More: answer.More, Triggers: answer.Triggers, AddedFields: added, SecondLinks: links,
 		Renamed: renamed, RolesChanged: roles, Outside: answer.Outside, OlderVersions: answer.Older, ReuseRisk: answer.Risk,
-		SchemaKept: answer.SchemaKept, Notes: notes, Other: otherMembers(got.body, &answer), RequestID: got.requestID(),
+		SchemaKept: answer.SchemaKept, Notes: notes, Content: content, Other: otherMembers(got.body, &answer), RequestID: got.requestID(),
 	}, nil
 }
 
