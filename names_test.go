@@ -4,12 +4,42 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 )
 
 // The tests in this file are about names that an answer has twice, and about the requests that the client repeats.
+
+// A name that is missing in the list could come in another form, such as "Content", and take the place of the real one.
+func TestNames_TheListIsComplete(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	tag := regexp.MustCompile("json:\"([a-z0-9_]+)")
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, found := range tag.FindAllSubmatch(text, -1) {
+			want = append(want, string(found[1]))
+		}
+	}
+	slices.Sort(want)
+	if want = slices.Compact(want); len(want) < 100 || !slices.Equal(want, apiNames) {
+		t.Errorf("the code reads\n%v\nand the list has\n%v", want, apiNames)
+	}
+}
 
 const emptyStats = `"stats":{"rows":0,"truncated":false}`
 
