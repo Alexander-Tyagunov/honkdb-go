@@ -406,7 +406,7 @@ func sources(t *testing.T) []string {
 
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 	want := strings.Fields(`.gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md LICENSE README.md SECURITY.md address.go
-		caller.go caller_test.go check_test.go client.go conformance_test.go conn.go content.go contract_test.go decode.go docs/guide.md edit.go edit_server_test.go
+		caller.go caller_test.go check_test.go client.go conformance_test.go conn.go content.go contract_test.go decode.go docs/banner.webp docs/guide.md edit.go edit_server_test.go
 		edit_test.go encode.go errors.go example_test.go export.go export_test.go files.go files_test.go go.mod held-tests.txt http_test.go ids_test.go info.go info_test.go keys.go
 		keys_server_test.go keys_test.go late_test.go limits_test.go load.go load_test.go memory.go memory_test.go names.go names_test.go params.go pattern.go pattern_test.go proxy_test.go records.go rename.go rename_test.go review_test.go schema.go schema_test.go scripts/check.sh security_test.go
 		server_test.go structure.go structure_test.go tls_test.go transport.go types.go values.go values_test.go view.go website_test.go`)

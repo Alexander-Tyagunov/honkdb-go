@@ -778,7 +778,7 @@ func TestGuideQuotesTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for page, count := range map[string]int{"docs/guide.md": 14, "README.md": 1} {
+	for page, count := range map[string]int{"docs/guide.md": 14, "README.md": 2} {
 		text, err := os.ReadFile(page)
 		if err != nil {
 			t.Fatal(err)
