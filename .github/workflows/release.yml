@@ -1,0 +1,60 @@
+# Makes the tag of a version. Go has no upload: "go get" reads the repository at this tag, and the
+# servers of Go keep each version that somebody asked for. So nobody can take it back.
+#
+# A normal run only checks. Nothing here starts by itself.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The new version, such as 0.1.0
+        required: true
+      publish:
+        description: Make the tag. Nobody can take a version back after that.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check the version and the code
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ $VERSION =~ ^0\.[0-9]+\.[0-9]+$ ]]
+          grep -qxF "## $VERSION" CHANGELOG.md
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go mod verify
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Make the release and its tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$VERSION" --notes "See CHANGELOG.md for the changes."
