@@ -2,7 +2,7 @@
 
 The client talks to `honk serve`. It uses only the standard library of Go.
 
-**There is no release yet.** The names can change until then. The client needs a server that has version 1 of the
+Before version 1.0, a new middle number, such as 0.1 to 0.2, can change names. The client needs a server that has version 1 of the
 [API](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/api/README.md).
 Use HonkDB 0.2.0 or later. The versions in the tests are in [COMPATIBILITY.md](../COMPATIBILITY.md).
 
