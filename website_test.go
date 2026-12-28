@@ -140,6 +140,10 @@ func TestWebsite_ResultsOfAWrite(t *testing.T) {
 		}
 		check("dry run, "+test.name, dry.Content, err, ErrProtocol)
 	}
+	// The library of Go would take the second one.
+	answer = `{"committed":true,"inserted_ids":[],"content":[{"version":1}],"Content":[{"version":2}]}`
+	_, err := client.Write(t.Context(), []Change{publish}, nil)
+	checkError(t, "in another form", err, ErrUnknownOutcome)
 }
 
 func typesMark() []Change {

@@ -25,15 +25,16 @@ const askForLess = ". Ask for fewer rows, fields or entries"
 const maxNames = 10_000
 
 // apiNames are the names that the client reads in an answer.
-var apiNames = strings.Fields(`about access added_fields after also at auto before breaks by caller can_remember change changed changes checks
-	choices cites code collection collections column columns committed computed condition count created cut database_role days
-	default default_expression defaults defaults_complete deleted dry_run elapsed_us empty end error examples expression
-	field fields file filled fits from from_others hint history id idempotency indexed inserted inserted_ids is_filtered level
-	limits links links_changed load_bytes memory message more name next note notes older_versions outside parts pinned plan
-	position reason record records refs refs_complete renamed request_bytes required reuse_risk role roles_changed
-	roles_not_changed rows rules rules_changed scanned schema schema_changes schema_kept score second_links seconds sha256 size
-	source space start states stats steps stops_at target text to topic triggers truncated type types undoes unique
-	unique_together until updated use values version visible_to_roles writable_by_roles zone`)
+var apiNames = strings.Fields(`about access added_fields after also at auto before breaks by caller
+	can_remember change changed changes checks choices cites code collection collections column columns committed computed
+	condition content count created cut database_role days default default_expression defaults defaults_complete deleted
+	dry_run elapsed_us empty end error examples expression field fields file filled fits from from_others hint history id
+	idempotency indexed inserted inserted_ids is_filtered level limits links links_changed load_bytes memory message model
+	more name next note notes older_versions outside parts pinned plan position reason record records refs refs_complete
+	renamed request_bytes required reuse_risk role roles_changed roles_not_changed rows rules rules_changed scanned schema
+	schema_changes schema_kept score second_links seconds sha256 size source space start states stats steps stops_at
+	target text to topic triggers truncated type types undoes unique unique_together until updated use value values
+	version visible_to_roles writable_by_roles zone`)
 
 // names tells about the names in JSON.
 type names int
