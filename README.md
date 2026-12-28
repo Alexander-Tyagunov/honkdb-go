@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://pkg.go.dev/github.com/Alexander-Tyagunov/honkdb-go"><img src="https://img.shields.io/github/v/tag/Alexander-Tyagunov/honkdb-go?label=pkg.go.dev&color=2f8f5b" alt="The version on pkg.go.dev"></a>
   <a href="#compatibility"><img src="https://img.shields.io/badge/state-before%201.0-d98a1f" alt="State: before version 1.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache%202.0-3f70f2" alt="Licence: Apache 2.0"></a>
   <a href="#compatibility"><img src="https://img.shields.io/badge/Go-1.26.12%2C%201.27.5%20or%20later-9c6b43" alt="Go 1.26.12 or a later 1.26, or 1.27.5 or later"></a>
@@ -31,7 +32,8 @@ Run this in the folder of your module:
 go get github.com/Alexander-Tyagunov/honkdb-go@v0.1.0
 ```
 
-To use the source code instead, get it beside your module. Then run the other two commands in the folder of your module:
+The module is on [pkg.go.dev](https://pkg.go.dev/github.com/Alexander-Tyagunov/honkdb-go). To use the source code instead,
+get it beside your module. Then run the other two commands in the folder of your module:
 
 ```bash
 git clone https://github.com/Alexander-Tyagunov/honkdb-go.git
