@@ -1,8 +1,10 @@
 package honkdb_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -296,4 +298,113 @@ func Example_load() {
 	}
 	_, isTold := saved.Refs.Get()
 	fmt.Println(saved.Inserted, isTold)
+}
+
+func Example_pages() {
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	members := map[string]any{}
+	for members != nil {
+		part, err := db.Content(context.Background(), "pages", members)
+		if err != nil {
+			log.Fatal(err)
+		}
+		var answer struct {
+			Version int64
+			Pages   []struct{ Address, HTML string }
+		}
+		if err := json.Unmarshal(part.Answer, &answer); err != nil {
+			log.Fatal(err)
+		}
+		for _, page := range answer.Pages {
+			fmt.Println(page.Address, page.HTML != "")
+		}
+		if members = part.Next; members != nil {
+			// All parts must be of one version, also when somebody publishes in between.
+			members["version"] = answer.Version
+		}
+	}
+}
+
+func Example_publish() {
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	versions, err := db.Content(ctx, "versions", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	outline, err := db.Content(ctx, "outline", map[string]any{"path": "index"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var now struct{ Live, Document json.RawMessage }
+	if err := errors.Join(json.Unmarshal(versions.Answer, &now), json.Unmarshal(outline.Answer, &now)); err != nil {
+		log.Fatal(err)
+	}
+	publish := map[string]any{"documents": []any{now.Document}, "expected": now.Live}
+	tried, err := db.DryRun(ctx, []honkdb.Change{honkdb.Operation("publish", publish)}, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var plan struct {
+		SHA256  string
+		Changes []struct{ Path, Change string }
+	}
+	if results, isTold := tried.Content.Get(); !isTold || json.Unmarshal(results[0], &plan) != nil {
+		log.Fatal("The dry run did not tell what changes.")
+	}
+	for _, page := range plan.Changes {
+		fmt.Println(page.Path, page.Change)
+	}
+	// Show the changes to a person here. The hash stops the publish when a draft changed since then.
+	publish["sha256"] = plan.SHA256
+	done, err := db.Write(ctx, []honkdb.Change{honkdb.Operation("publish", publish)}, nil)
+	if errors.Is(err, honkdb.ErrUnknownOutcome) {
+		log.Fatal("Published or not: ask for the versions first.")
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	var saved struct{ Version int64 }
+	if results, isTold := done.Content.Get(); isTold && json.Unmarshal(results[0], &saved) == nil {
+		fmt.Println("version", saved.Version)
+	}
+}
+
+func Example_memoryRecord() {
+	db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	orders, err := db.Query(ctx, honkdb.Query{Text: "orders | sort id | take 1 | select id, customer"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	order, customer := orders.Rows[0][0].(int64), orders.Rows[0][1].(int64)
+	_, err = db.Remember(ctx, "habit", "Pays each invoice after the first reminder.", honkdb.NoteAbout("customers"),
+		honkdb.NoteRecord(customer), honkdb.NoteCites(fmt.Sprintf("orders/%d", order)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	// An agent that works on the order finds the note about its customer, without a word of it.
+	found, err := db.Recall(ctx, honkdb.RecallAbout("orders"), honkdb.RecallRecord(order), honkdb.RecallLimit(1),
+		honkdb.RecallSteps())
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, note := range found.Notes {
+		fmt.Println(note.Text, note.Cites)
+	}
+	for _, step := range found.Steps {
+		fmt.Println(cmp.Or(step.Record, "a note"), step.By)
+	}
 }

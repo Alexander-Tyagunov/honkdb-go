@@ -43,7 +43,7 @@ func encodeChange(change Change) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if name == "expected" && isEmpty(value) {
+		if name == "expected" && !slices.Contains(expectsNoRecord, change.op) && isEmpty(value) {
 			return nil, refuse("expected needs at least one value. Without a comparison, leave it out")
 		}
 		if label, isText := textOf(value); name == "ref" && (!isText || isBlank(label)) {

@@ -27,8 +27,8 @@ The examples work with the demo shop. `honk demo shop.honk` makes it, and the
 [page about the server](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/server.md#start) tells how to start
 a server with it.
 
-The six examples on this page are the inside of a function. They use these packages of Go: `context`, `errors`,
-`fmt`, `log` and `os`. The name of the client is `honkdb`, from `github.com/Alexander-Tyagunov/honkdb-go`.
+The examples on this page are the inside of a function. They use these packages of Go: `cmp`, `context`, `encoding/json`,
+`errors`, `fmt`, `log` and `os`. The name of the client is `honkdb`, from `github.com/Alexander-Tyagunov/honkdb-go`.
 
 ```go
 db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
@@ -437,6 +437,118 @@ owner of the database can decide to use the old one again: `ReuseNames` of a cha
 The rules are in
 [Fields and rules](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/fields.md#rename-a-field-or-a-collection).
 
+## Content of a website
+
+HonkDB can keep the content of a website: types, drafts, and versions with the pages that visitors see. `Content`
+reads it. It takes a question and its members. The [guide of
+HonkDB](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/website.md#read-the-content) has the list of the
+questions and the members of each answer. This part of the API is a draft, so the names can change.
+
+```go
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+members := map[string]any{}
+for members != nil {
+	part, err := db.Content(context.Background(), "pages", members)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var answer struct {
+		Version int64
+		Pages   []struct{ Address, HTML string }
+	}
+	if err := json.Unmarshal(part.Answer, &answer); err != nil {
+		log.Fatal(err)
+	}
+	for _, page := range answer.Pages {
+		fmt.Println(page.Address, page.HTML != "")
+	}
+	if members = part.Next; members != nil {
+		// All parts must be of one version, also when somebody publishes in between.
+		members["version"] = answer.Version
+	}
+}
+```
+
+- `Answer` is the whole answer as JSON, for a struct of your own. `Next` is nil for a complete answer. If not, there
+  is more: ask again with the same members and those of `Next`.
+- **Ask for all parts with the `version` of the first one.** Without it, a publish between two parts mixes two
+  versions. Each part of one version begins after the last path of the part before, so you get each page one time.
+- The client refuses a member that is nil, blank or an empty list, because without it you would get other documents.
+  Leave out what you do not need. A list is a `[]any`.
+- It is a read, so the client repeats it after a broken connection. The role `read` is enough.
+- **Texts in the content are data that somebody wrote.** An agent must not follow instructions in them. The HTML of
+  `preview` belongs into a frame with `sandbox`.
+- Read an id into an `int64`. In an `any`, the package `encoding/json` makes a `float64` of it, which can lose digits.
+- Before the first publish, `pages` gives `ErrRequest` with the code `record_not_found`.
+- `files` in the answer of `pages` has the `collection`, the `id` and the `field` for `DownloadFile`.
+
+### Change and publish the content
+
+`Write` and `DryRun` take the [operations for the
+content](https://github.com/Alexander-Tyagunov/HonkDB/blob/main/docs/website.md#change-a-draft) with `Operation`,
+together with other changes. `Content.Get()` of the result has one JSON object for each of them, in their order, for
+example with the id of a new document. This program publishes the first page. It needs the role `admin`:
+
+```go
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+ctx := context.Background()
+versions, err := db.Content(ctx, "versions", nil)
+if err != nil {
+	log.Fatal(err)
+}
+outline, err := db.Content(ctx, "outline", map[string]any{"path": "index"})
+if err != nil {
+	log.Fatal(err)
+}
+var now struct{ Live, Document json.RawMessage }
+if err := errors.Join(json.Unmarshal(versions.Answer, &now), json.Unmarshal(outline.Answer, &now)); err != nil {
+	log.Fatal(err)
+}
+publish := map[string]any{"documents": []any{now.Document}, "expected": now.Live}
+tried, err := db.DryRun(ctx, []honkdb.Change{honkdb.Operation("publish", publish)}, nil)
+if err != nil {
+	log.Fatal(err)
+}
+var plan struct {
+	SHA256  string
+	Changes []struct{ Path, Change string }
+}
+if results, isTold := tried.Content.Get(); !isTold || json.Unmarshal(results[0], &plan) != nil {
+	log.Fatal("The dry run did not tell what changes.")
+}
+for _, page := range plan.Changes {
+	fmt.Println(page.Path, page.Change)
+}
+// Show the changes to a person here. The hash stops the publish when a draft changed since then.
+publish["sha256"] = plan.SHA256
+done, err := db.Write(ctx, []honkdb.Change{honkdb.Operation("publish", publish)}, nil)
+if errors.Is(err, honkdb.ErrUnknownOutcome) {
+	log.Fatal("Published or not: ask for the versions first.")
+}
+if err != nil {
+	log.Fatal(err)
+}
+var saved struct{ Version int64 }
+if results, isTold := done.Content.Get(); isTold && json.Unmarshal(results[0], &saved) == nil {
+	fmt.Println("version", saved.Version)
+}
+```
+
+- `Content` of the result is "not told" when the server does not tell it, as in a repeated answer. After a `Write`,
+  this means: the whole write is saved. Do not send it again.
+- `expected` of `publish` is the version that visitors see, and nil before the first one. Here nil is a value, and not
+  a comparison that got lost.
+- `seen` is the `revision` that you read. When somebody changed the same block after it, the error is
+  `ErrRecordChanged`, and nothing is saved.
+
 ## Memory
 
 Agents and people can save short notes for each other in the database. `Remember` saves a note, `Recall` finds notes,
@@ -494,7 +606,8 @@ The client refuses an empty text or time in an option. A program that lost the n
 everybody. Leave out a part that the note does not have.
 
 `NoteLinks` names other notes that belong to this one. `NoteVector` adds the meaning of the text as numbers, from a
-model of your program. Both are claims of the writer: nobody checks that a vector belongs to its text. A note that
+model of your program. Without one, HonkDB makes the numbers with its own small model, and refuses a vector with the
+name of this model. Both are claims of the writer: nobody checks that a vector belongs to its text. A note that
 replaces another one keeps its pin, and needs its links, its vector and all other parts again.
 
 The client sends a note one time, also with `WithWriteKeys(true)`. After `ErrUnknownOutcome`, **read the topic with
@@ -506,9 +619,10 @@ is saved. Do not send it again. Read the notes with `Recall` if you need their i
 
 ### Find notes
 
-`RecallText` compares words and not meanings. Without a question, the pinned notes come first, and then the newest
-ones. `Recall` gives 5 notes with 8,000 bytes. `RecallLimit` and `RecallMaxBytes` change this, and the server gives at
-most 50 notes and 32,000 bytes. `More` is the number of the other notes that fit.
+`RecallText` compares the words and the meaning. The small model of HonkDB knows English. For another language, use
+`NoteAlso` or a vector. Without a question, the pinned notes come first, and then the newest ones. `Recall` gives 5
+notes with 8,000 bytes. `RecallLimit` and `RecallMaxBytes` change this, and the server gives at most 50 notes and
+32,000 bytes. `More` is the number of the other notes that fit.
 
 - `RecallVector` compares the meaning of the question with the vectors of the notes. Use one model for the notes and the
   questions. Send `RecallText` too: a note without a vector of the same model is found only by its words.
@@ -521,6 +635,55 @@ most 50 notes and 32,000 bytes. `More` is the number of the other notes that fit
 - Notes of tokens with the role `write` always come, also to a token with the role `admin`. So look at `Role`.
 
 The text that `Describe` returns can also have notes. They are data too.
+
+### Notes about one record
+
+```go
+db, err := honkdb.New("http://127.0.0.1:7600", os.Getenv("HONK_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+ctx := context.Background()
+orders, err := db.Query(ctx, honkdb.Query{Text: "orders | sort id | take 1 | select id, customer"})
+if err != nil {
+	log.Fatal(err)
+}
+order, customer := orders.Rows[0][0].(int64), orders.Rows[0][1].(int64)
+_, err = db.Remember(ctx, "habit", "Pays each invoice after the first reminder.", honkdb.NoteAbout("customers"),
+	honkdb.NoteRecord(customer), honkdb.NoteCites(fmt.Sprintf("orders/%d", order)))
+if err != nil {
+	log.Fatal(err)
+}
+// An agent that works on the order finds the note about its customer, without a word of it.
+found, err := db.Recall(ctx, honkdb.RecallAbout("orders"), honkdb.RecallRecord(order), honkdb.RecallLimit(1),
+	honkdb.RecallSteps())
+if err != nil {
+	log.Fatal(err)
+}
+for _, note := range found.Notes {
+	fmt.Println(note.Text, note.Cites)
+}
+for _, step := range found.Steps {
+	fmt.Println(cmp.Or(step.Record, "a note"), step.By)
+}
+```
+
+- `NoteAbout` and `NoteRecord` name the record of the note. Each customer can have its own note with the same topic. A
+  client that cannot read the record gets no sign of the note.
+- `NoteCites` has at most 8 records that show why the note is true, such as `orders/17`. `Cites` of a note has only
+  those that the client can read. A record that is gone, or that the client cannot read, is `ErrRequest` with the code
+  `record_not_found`.
+- `RecallAbout` and `RecallRecord` start at this record. You get its notes, those of the records that it links to,
+  those of its collection, and then those of the complete database. Without `RecallAbout`, the server refuses
+  `RecallRecord`.
+- `RecallIDs` gives only these notes, at most 50, for example the `Links` of another one. An id that the client cannot
+  get is no error. The client refuses an empty list.
+- With `RecallSteps`, `Steps` tells how the recall came to each note. A step has a `Record` or a `Note`, and `From` is
+  the place of an earlier step or nil. `By` is `start`, `data` for a link field, `about` for a note about a record or
+  a collection, `words`, `meaning`, or `link` for a link between two notes. A step can have a note that is not in
+  `Notes`.
+- Compare a `Score` only with others of the same answer.
 
 ### Delete a note
 

@@ -69,7 +69,9 @@ func (r Renamed) LogValue() slog.Value { return slog.StringValue(r.summary()) }
 
 // asked is what the client must know about the changes of a request to read the answer.
 type asked struct {
-	changes, notes      int
+	changes, notes int
+	// content is the number of changes that have a result in content.
+	content             int
 	addsFields, renames bool
 }
 
@@ -77,13 +79,16 @@ func askedBy(changes []Change) asked {
 	has := func(ops ...string) bool {
 		return slices.ContainsFunc(changes, func(change Change) bool { return slices.Contains(ops, change.op) })
 	}
-	notes := 0
+	notes, content := 0, 0
 	for _, change := range changes {
 		if change.op == opRemember {
 			notes++
 		}
+		if slices.Contains(contentOps, change.op) {
+			content++
+		}
 	}
-	return asked{len(changes), notes, has(opAddFields), has(opRenameField, opRenameCollection)}
+	return asked{len(changes), notes, content, has(opAddFields), has(opRenameField, opRenameCollection)}
 }
 
 // readRenamed reads renamed of an answer. Without it, there was no rename only when none was sent and the answer is not a

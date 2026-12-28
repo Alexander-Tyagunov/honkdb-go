@@ -234,9 +234,9 @@ func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 		ExpectNoFile ExpectedFile.Format ExpectedFile.LogValue Info.Format Info.LogValue RoleAccess.Any RoleAccess.Format
 		RoleAccess.LogValue RoleAccess.MarshalJSON RoleAccess.Names SecondLink.Format SecondLink.LogValue ToldList.Format
 		ToldList.Get ToldList.LogValue ToldList.MarshalJSON
-		Appointment.String Backup.Format Backup.LogValue Change.Expect Change.Format Change.LogValue Choice Client.Backup Client.Close Client.Describe
+		Appointment.String Backup.Format Backup.LogValue Change.Expect Change.Format Change.LogValue Choice Client.Backup Client.Close Client.Content Client.Describe
 		Client.DownloadFile Client.DryRun Client.Edit Client.Format Client.Health Client.History Client.LogValue
-		Client.Query Client.Ready Client.UploadFile Client.UploadFileExpecting Client.Write Date.String Decimal.Rat Decimal.String
+		Client.Query Client.Ready Client.UploadFile Client.UploadFileExpecting Client.Write Content.Format Content.LogValue Date.String Decimal.Rat Decimal.String
 		Defaults.Format Defaults.LogValue Delete DryRunResult.Format DryRunResult.LogValue Error.Error
 		Error.Format Error.Is Error.LogValue Error.Position Error.ServerHint Error.ServerMessage Error.Span
 		Error.Unwrap File.Format File.LogValue FileInfo.Format FileInfo.LogValue History.Format
@@ -245,10 +245,10 @@ func TestSDK03_SDK10_PublicFunctions(t *testing.T) {
 		Query.Format Query.LogValue Record.Format Record.LogValue RecordChange.Format RecordChange.LogValue
 		RecordView.Appointment RecordView.Bool RecordView.Date RecordView.Decimal RecordView.Float RecordView.Format
 		RecordView.Int RecordView.IsNull RecordView.Link RecordView.LogValue RecordView.Text RecordView.Time
-		Forget Note.Format Note.LogValue NoteAbout NoteAlso NoteLinks NotePinned NoteReason NoteReplaces NoteSource NoteSpace NoteUntil NoteVector
+		Forget Note.Format Note.LogValue NoteAbout NoteAlso NoteCites NoteLinks NotePinned NoteReason NoteRecord NoteReplaces NoteSource NoteSpace NoteUntil NoteVector
 		PatternColumn.Format PatternColumn.LogValue PatternExample.Format PatternExample.LogValue PatternField PatternPart.Format
 		PatternPart.LogValue PatternResult.Format PatternResult.LogValue PatternValues
-		RecallAbout RecallFromOthers RecallLimit RecallMaxBytes RecallPinned RecallSpace RecallText RecallTopic RecallVector Vector.Format Vector.LogValue
+		RecallAbout RecallFromOthers RecallIDs RecallLimit RecallMaxBytes RecallPinned RecallRecord RecallSpace RecallStep.Format RecallStep.LogValue RecallSteps RecallText RecallTopic RecallVector Vector.Format Vector.LogValue
 		Recalled.Format Recalled.LogValue Remember SavedNote.Format SavedNote.LogValue
 		RenameCollection RenameField Renamed.Format Renamed.LogValue
 		Result.Format Result.LogValue Result.Records State.Format State.LogValue Stats.Format Stats.LogValue
@@ -406,10 +406,10 @@ func sources(t *testing.T) []string {
 
 func TestSDK17_BLD01_BLD06_FilesOfTheModule(t *testing.T) {
 	want := strings.Fields(`.gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md LICENSE README.md SECURITY.md address.go
-		caller.go caller_test.go check_test.go client.go conformance_test.go conn.go contract_test.go decode.go docs/guide.md edit.go edit_server_test.go
+		caller.go caller_test.go check_test.go client.go conformance_test.go conn.go content.go contract_test.go decode.go docs/guide.md edit.go edit_server_test.go
 		edit_test.go encode.go errors.go example_test.go export.go export_test.go files.go files_test.go go.mod held-tests.txt http_test.go ids_test.go info.go info_test.go keys.go
 		keys_server_test.go keys_test.go late_test.go limits_test.go load.go load_test.go memory.go memory_test.go names.go names_test.go params.go pattern.go pattern_test.go proxy_test.go records.go rename.go rename_test.go review_test.go schema.go schema_test.go scripts/check.sh security_test.go
-		server_test.go structure.go structure_test.go tls_test.go transport.go types.go values.go values_test.go view.go`)
+		server_test.go structure.go structure_test.go tls_test.go transport.go types.go values.go values_test.go view.go website_test.go`)
 	// TestConformanceFiles looks at these: they are a copy, and their tokens are not real.
 	files := slices.DeleteFunc(sources(t), func(name string) bool { return strings.HasPrefix(name, "conformance/") })
 	slices.Sort(files)
@@ -472,7 +472,8 @@ func dataObjects() []any {
 		AddedField{Field: markValue, VisibleToRoles: RoleAccess{true, true, true, []string{markValue}}},
 		RoleAccess{true, true, true, []string{markValue}}, SecondLink{Use: markValue}, Info{Version: markValue},
 		ToldList[SecondLink]{[]SecondLink{{Use: markValue}}, true}, Remember(markValue, markValue, NoteAbout(markValue)),
-		noteMark(), Recalled{Notes: []Note{noteMark()}}, NoteAbout(markValue), RecallAbout(markValue),
+		noteMark(), RecallStep{Record: markValue}, Recalled{Steps: []RecallStep{{Record: markValue}}}, NoteCites(markValue),
+		Content{Answer: raw, Next: map[string]any{"a": raw}}, &Content{Answer: raw}, ToldList[json.RawMessage]{[]json.RawMessage{raw}, true}, Recalled{Notes: []Note{noteMark()}}, NoteAbout(markValue), RecallAbout(markValue),
 		Vector{markValue, []float32{1}}, Remember("a", "b", NoteVector(Vector{markValue, []float32{1}})),
 		RecordRef{markValue}, Insert("notes", nil).Ref(markValue), LoadCreate(map[string]any{"name": markValue}), LoadReason(markValue),
 		LoadRefs{map[string]int64{markValue: 1}, true}, LoadResult{Refs: LoadRefs{map[string]int64{markValue: 1}, true}},

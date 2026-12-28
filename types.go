@@ -182,7 +182,8 @@ func Undo(change int64) Change { return Change{"undo", map[string]any{"change": 
 
 // Operation is any other operation of the server, such as "create_collection", with its members. A
 // member can have the values of a [Record], and also a []any or a map[string]any. When args has expected, it needs at
-// least one value, as in [Change.Expect].
+// least one value, as in [Change.Expect]. This is not so for "publish", "go_back" and "set_type", where expected is a
+// version or a hash, and nil has a meaning.
 func Operation(op string, args map[string]any) Change { return Change{op, args} }
 
 // WriteOptions are the optional parts of a write.
@@ -231,6 +232,10 @@ type WriteResult struct {
 	// Notes has one entry for each [Remember], in their order. It is "not told" when Replayed is true. Then the whole write
 	// is saved. Do not send it again. Read the notes with [Client.Recall] if you need their ids.
 	Notes ToldList[SavedNote]
+	// Content has one JSON object for each operation of the content of a website, such as "add_document" or "publish", in
+	// their order. "create_content" has none. It is "not told" when Replayed is true. Then the whole write is saved. Do not
+	// send it again.
+	Content ToldList[json.RawMessage]
 	// Replayed is true when an earlier try of this call saved the changes, and its answer was lost. Then Defaults and
 	// Triggers are empty, also when the server added values or ran triggers. See [WithWriteKeys].
 	Replayed bool
@@ -292,6 +297,8 @@ type DryRunResult struct {
 	SchemaKept bool
 	// Notes has one entry for each [Remember], in their order. The ID of a new note is nil.
 	Notes ToldList[SavedNote]
+	// Content is as in [WriteResult]. The object of a "publish" has the changes that visitors would see, and their hash.
+	Content ToldList[json.RawMessage]
 	// Other has the members of the answer that this version of the client does not read, as JSON.
 	Other map[string]json.RawMessage
 	// RequestID finds the call in the log of the server.
