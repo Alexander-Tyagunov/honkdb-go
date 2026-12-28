@@ -25,8 +25,13 @@ goroutines can share one client.
 
 ## Install
 
-[honkdb.com/sdk/go](https://honkdb.com/sdk/go) has the command for a release. To use the source code, get it
-beside your module. Then run the other two commands in the folder of your module:
+Run this in the folder of your module:
+
+```bash
+go get github.com/Alexander-Tyagunov/honkdb-go@v0.1.0
+```
+
+To use the source code instead, get it beside your module. Then run the other two commands in the folder of your module:
 
 ```bash
 git clone https://github.com/Alexander-Tyagunov/honkdb-go.git
