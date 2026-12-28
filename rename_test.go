@@ -244,8 +244,8 @@ func TestServer_Rename(t *testing.T) {
 	server := startServer(t)
 	admin, token := server.client(t, "http", "admin"), server.token(t, "write")
 	writer := newClientWith(t, "http://"+server.address, token)
-	mustWrite(t, admin, collection("notes", "text", "string"), collection("links", "note", "link notes"),
-		Operation("set_roles", map[string]any{"roles": []any{map[string]any{"name": "reader", "rule": "read notes"}}}))
+	mustWrite(t, admin, collection("notes", "text", "string"), collection("links", "note", "link notes"))
+	server.setRole(t, "reader", "read notes")
 	info, err := writer.Info(t.Context())
 	if err != nil || !slices.Contains(info.SchemaChanges, "rename_field") || !slices.Contains(info.SchemaChanges, "rename_collection") {
 		t.Fatalf("info: %v, %v", info, err)
@@ -331,7 +331,7 @@ func TestServer_Keys_RightIsGone(t *testing.T) {
 	admin, token := server.client(t, "http", "admin"), server.token(t, "worker")
 	products := readInt64(t, admin, "products | agg count()")
 	give := func(rule string) {
-		mustWrite(t, admin, Operation("set_roles", map[string]any{"roles": []any{map[string]any{"name": "worker", "rule": rule}}}))
+		server.setRole(t, "worker", rule)
 	}
 	take := func() { give("read products") }
 
@@ -342,18 +342,17 @@ func TestServer_Keys_RightIsGone(t *testing.T) {
 		t.Errorf("%d new records after %d writes", count-products, proxy.writes.Load())
 	}
 
-	// Without the complete role, the client does not learn if the server keeps keys. So it repeats nothing.
+	// Without the user, the client does not learn if the server keeps keys. So it repeats nothing.
 	give("write products")
-	client, proxy = loseFirst(t, server, token, func() {
-		mustWrite(t, admin, Operation("set_roles", map[string]any{"roles": []any{}}))
+	client, proxy = loseFirst(t, server, server.tokenFor(t, "guest", "worker"), func() {
+		server.run(t, "user", "remove", server.database, "guest")
 	})
 	_, err = client.Write(t.Context(), []Change{Insert("products", Record{"name": "Lamp", "price": "1"})}, nil)
-	checkError(t, "without the role", err, ErrUnknownOutcome)
+	checkError(t, "without the user", err, ErrUnknownOutcome)
 	if count := readInt64(t, admin, "products | agg count()"); count != products+2 || proxy.writes.Load() != 1 {
-		t.Errorf("without the role: %d new records after %d writes", count-products, proxy.writes.Load())
+		t.Errorf("without the user: %d new records after %d writes", count-products, proxy.writes.Load())
 	}
 
-	give("write products")
 	client, proxy = loseFirst(t, server, token, take)
 	var runs atomic.Int32
 	_, err = client.Edit(t.Context(), "products", 1, []string{"name"}, func(context.Context, *RecordView) (Record, error) {
